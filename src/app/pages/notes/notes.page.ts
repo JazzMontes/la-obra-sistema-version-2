@@ -9,6 +9,7 @@ import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
 import { parseServerDate } from '../../shared/format.pipes';
 import { SearchOption } from '../../shared/search-select.component';
+import { PastedItem, bestInput, canonUnit, norm, parsePastedList, samePerson } from './paste-list';
 
 type Preset = '' | 'now' | '1h' | 'today18' | 'tomorrow8' | 'custom';
 
@@ -36,6 +37,10 @@ interface NoteForm {
 }
 
 interface Group { id: number | null; name: string; notes: any[]; }
+
+// Lista pegada: un renglón con su comentario ("ahí cerca de la frutería")
+interface PasteRow extends ShopItem { comment: string; source: string; }
+interface PasteGroup { who: string; assigned_to: number | null; items: PasteRow[]; }
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -206,7 +211,7 @@ export class NotesPage implements OnDestroy {
     return {
       id: f.id || null,
       title: '',
-      details: null,
+      details: (f.details || '').trim() || null,
       assigned_to: f.assigned_to,
       remind_at: at ? at.replace('T', ' ') : null,
       repeat: f.preset && f.preset !== 'now' ? f.repeat : 'none',
@@ -376,6 +381,144 @@ export class NotesPage implements OnDestroy {
   itemLabel(i: any): string {
     const q = i.qty === null || i.qty === undefined ? '' : String(+Number(i.qty).toFixed(3));
     return [q, i.unit].filter(Boolean).join(' ');
+  }
+
+  // ---------- Pegar una lista tal cual (de WhatsApp) y que se acomode sola ----------
+  pasteOpen = false;
+  pasteText = '';
+  pasteGroups: PasteGroup[] = [];
+  pastePreset: 'now' | '' = 'now';
+  pasteError = '';
+
+  openPaste() {
+    this.pasteOpen = true;
+    this.pasteError = '';
+    if (!this.pasteGroups.length) this.pasteText = this.pasteText || '';
+    void this.loadCatalog();
+  }
+
+  // Lee el texto: quién compra (* Erick), cantidad, unidad, insumo, precio y comentario
+  async arrangePaste() {
+    this.pasteError = '';
+    await this.loadCatalog();
+    const groups = parsePastedList(this.pasteText, this.people.map(p => p.name));
+    if (!groups.length) {
+      this.pasteError = 'No encontré cosas que comprar. Pega la lista con una cosa por renglón.';
+      return;
+    }
+    this.pasteGroups = groups.map(g => ({
+      who: g.who,
+      assigned_to: g.who ? this.people.find(p => samePerson(p.name, g.who))?.id ?? null : null,
+      items: g.items.map(it => this.rowFrom(it)),
+    }));
+  }
+
+  private rowFrom(it: PastedItem): PasteRow {
+    const inp = bestInput(it.name, this.catalog);
+    const comment = it.comment;
+    if (!inp) {
+      const name = it.name.charAt(0).toUpperCase() + it.name.slice(1);
+      const qty = it.qty ?? 1;
+      return { input_id: null, name, qty, unit: it.unit ?? 'pza', price: it.unitPrice !== null ? Math.round(qty * it.unitPrice * 100) / 100 : null,
+               manual: true, comment, source: it.raw };
+    }
+    const row: PasteRow = { input_id: Number(inp.id), name: inp.name, qty: it.qty, unit: '', price: null, manual: false, comment, source: it.raw };
+    const units = this.unitsFor(row);
+    const wanted = canonUnit(it.unit);
+    const byWeight = ['kg', 'g', 'l', 'ml'].includes(canonUnit(inp.unit) ?? '');
+    if (!it.unit && it.qty !== null && it.qty >= 20 && byWeight && it.unitPrice === null) {
+      // "80 queso blanco" = $80 de queso
+      row.qty = null;
+      row.unit = inp.unit;
+      row.price = it.qty;
+      row.manual = true;
+      row.comment = [`lo que alcance con $${it.qty}`, comment].filter(Boolean).join(' · ');
+      return row;
+    }
+    let known = true;   // la unidad es una de las del insumo (si no, no se puede calcular el precio)
+    if (it.qty === null) {
+      // Sin cantidad: como su última compra (igual que al agregarlo a mano)
+      const lp = inp.last_purchase;
+      const fromLast = lp ? units.find(u => u.name.toLowerCase() === String(lp.buy_unit || inp.unit).toLowerCase()) : undefined;
+      row.unit = fromLast?.name ?? units[0]?.name ?? inp.unit;
+      row.qty = fromLast ? Number(lp.quantity) || 1 : 1;
+    } else if (it.unit) {
+      const u = units.find(x => canonUnit(x.name) === wanted || norm(x.name) === norm(it.unit!));
+      row.unit = u?.name ?? it.unit;   // si el insumo no tiene esa unidad, se deja como se escribió
+      known = !!u;
+    } else {
+      row.unit = units.find(x => canonUnit(x.name) === 'pza')?.name ?? inp.unit;
+    }
+    if (it.unitPrice !== null && row.qty !== null) {
+      row.price = Math.round(row.qty * it.unitPrice * 100) / 100;
+      row.manual = true;
+    } else if (known) {
+      this.recalc(row);
+    } else {
+      row.manual = true;   // precio a mano
+    }
+    return row;
+  }
+
+  // Cambiar el insumo de un renglón (o dejarlo sin insumo)
+  changePasteInput(row: PasteRow, id: number | null) {
+    const inp = id ? this.catalog.find(c => Number(c.id) === Number(id)) : null;
+    row.input_id = inp ? Number(inp.id) : null;
+    if (inp) {
+      row.name = inp.name;
+      const units = this.unitsFor(row);
+      if (!units.some(u => u.name === row.unit)) row.unit = units.find(x => canonUnit(x.name) === canonUnit(row.unit))?.name ?? units[0]?.name ?? inp.unit;
+      row.manual = false;
+      this.recalc(row);
+    } else {
+      row.manual = true;
+    }
+  }
+
+  removePasteRow(g: PasteGroup, i: number) {
+    g.items = g.items.filter((_, k) => k !== i);
+    if (!g.items.length) this.pasteGroups = this.pasteGroups.filter(x => x !== g);
+  }
+
+  pasteTotal(g: PasteGroup): number {
+    return Math.round(g.items.reduce((t, i) => t + (Number(i.price) || 0), 0) * 100) / 100;
+  }
+
+  get pasteGrandTotal(): number {
+    return Math.round(this.pasteGroups.reduce((t, g) => t + this.pasteTotal(g), 0) * 100) / 100;
+  }
+
+  get catalogByName(): any[] {
+    return this.memo.get('catalogByName', [this.catalog], () => [...this.catalog].sort((a, b) => String(a.name).localeCompare(String(b.name), 'es')));
+  }
+
+  // Una lista (nota) por persona, con su recordatorio y los comentarios en los detalles
+  async savePaste() {
+    if (this.saving || !this.pasteGroups.length) return;
+    this.pasteError = '';
+    this.saving = true;
+    let done = 0;
+    try {
+      for (const g of [...this.pasteGroups]) {
+        const details = g.items.filter(i => i.comment).map(i => `${i.name}: ${i.comment}`).join('\n').slice(0, 1000);
+        const form: NoteForm = { ...this.blank(), assigned_to: g.assigned_to, details, preset: this.pastePreset, items: g.items.slice(0, 60) };
+        if (this.pastePreset === '') form.preset = '';
+        await this.api.post('notes/save.php', this.payload(form));
+        this.pasteGroups = this.pasteGroups.filter(x => x !== g);   // si algo falla, no se repite lo ya guardado
+        done++;
+      }
+      this.ui.success(done === 1 ? 'Lista creada' : `${done} listas creadas`);
+      this.pasteOpen = false;
+      this.pasteText = '';
+      if (this.status !== 'pending') this.status = 'pending';
+      await this.load(true);
+      void this.reminders.check();
+    } catch (e) {
+      this.pasteError = (done ? `Se guardaron ${done}. ` : '') + errorMessage(e, 'No se pudo guardar la lista');
+      await this.load(true);
+    } finally {
+      this.saving = false;
+    }
   }
 
   async save() {

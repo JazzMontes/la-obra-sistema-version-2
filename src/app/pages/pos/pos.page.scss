@@ -102,6 +102,11 @@
   // Más bajita que antes (era 4 / 3) pero con alto mínimo para que el número de piezas (arriba)
   // y los botones − / + (abajo) no se encimen
   height: 88px;
+
+  // En el celular, un poco más alta: el número de piezas y el botón + quedan bien separados
+  @media (max-width: 899px) {
+    height: 100px;
+  }
   background: var(--surface-3);
   display: grid;
   place-items: center;

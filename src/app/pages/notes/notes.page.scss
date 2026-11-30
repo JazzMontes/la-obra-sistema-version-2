@@ -278,3 +278,82 @@
     font-size: 20px;
   }
 }
+
+// ---------- Pegar lista ----------
+.paste-box {
+  height: auto;
+  min-height: 260px;
+  padding: 10px 12px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.paste-group {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.paste-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  app-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+
+  .select {
+    width: auto;
+    min-width: 180px;
+    font-weight: 650;
+  }
+
+  strong {
+    font-size: 17px;
+  }
+}
+
+.paste-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 70px 110px 120px 36px;
+  gap: 6px;
+  align-items: start;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+
+  .paste-what {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .src {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .comment {
+    height: 32px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 560px) {
+  .paste-row {
+    grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1.2fr) 32px;
+
+    .paste-what {
+      grid-column: 1 / -1;
+    }
+  }
+}

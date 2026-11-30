@@ -3,6 +3,7 @@
     <ion-buttons slot="start"><ion-menu-button></ion-menu-button></ion-buttons>
     <ion-title>Notas</ion-title>
     <ion-buttons slot="end">
+      <button class="btn btn-sm" type="button" (click)="openPaste()" title="Pega una lista de WhatsApp y se acomoda sola"><app-icon name="note"></app-icon><span class="desktop-only">Pegar lista</span></button>
       <button class="btn btn-primary btn-sm" type="button" (click)="openNew()"><app-icon name="plus"></app-icon>Nueva lista</button>
     </ion-buttons>
     <ion-buttons slot="end"><app-network-button></app-network-button></ion-buttons>
@@ -183,6 +184,93 @@
         <span class="grow"></span>
         <button class="btn" type="button" (click)="open = false">Cancelar</button>
         <button class="btn btn-primary" type="button" (click)="save()" [disabled]="saving">{{ saving ? 'Guardando…' : 'Guardar' }}</button>
+      </div>
+    </div>
+  </ng-template>
+</ion-modal>
+
+<!-- Pegar una lista tal cual y acomodarla por persona -->
+<ion-modal class="sheet sheet-wide" [isOpen]="pasteOpen" (didDismiss)="pasteOpen = false">
+  <ng-template>
+    <div class="modal-shell">
+      <div class="modal-head">
+        <h2>{{ pasteGroups.length ? 'Revisa cómo quedó' : 'Pegar lista' }}</h2>
+        <button class="btn btn-ghost btn-icon" type="button" (click)="pasteOpen = false" aria-label="Cerrar"><app-icon name="close"></app-icon></button>
+      </div>
+
+      <!-- Paso 1: pegar -->
+      <div class="modal-body stack" *ngIf="!pasteGroups.length">
+        <p class="small muted">Pega la lista tal cual (por ejemplo de WhatsApp). Pon el nombre de quien compra con un <strong>*</strong> antes
+          (<em>* Erick</em>) y abajo una cosa por renglón: <em>3 kilos de carne para asar</em>, <em>3 bolsas de carbón de $60 pesos ahí cerca de la frutería</em>.
+          Se acomoda sola: a quién le toca, el insumo, la cantidad y un aproximado de lo que se va a gastar.</p>
+        <textarea class="input paste-box" [(ngModel)]="pasteText" rows="14" placeholder="* Erick&#10;3 kilos de carne para asar&#10;1 galón de aceite&#10;&#10;* Jazz&#10;60 pzas de pan" aria-label="Lista para pegar"></textarea>
+        <div class="form-error" *ngIf="pasteError">{{ pasteError }}</div>
+      </div>
+
+      <!-- Paso 2: revisar -->
+      <div class="modal-body stack" *ngIf="pasteGroups.length">
+        <p class="small muted">Revisa que cada cosa quedó con su insumo y cantidad; cambia lo que quieras. Se creará una lista por persona.</p>
+        <section class="card paste-group" *ngFor="let g of pasteGroups">
+          <div class="paste-head">
+            <app-icon name="user"></app-icon>
+            <select class="select" [(ngModel)]="g.assigned_to" [attr.aria-label]="'Quién compra la lista de ' + (g.who || 'sin nombre')">
+              <option [ngValue]="null">Cualquiera del equipo</option>
+              <option *ngFor="let p of people" [ngValue]="p.id">{{ p.name }}{{ p.id === me ? ' (yo)' : '' }}</option>
+            </select>
+            <span class="small muted" *ngIf="g.who && g.assigned_to === null">"{{ g.who }}" no tiene cuenta: elige quién</span>
+            <span class="grow"></span>
+            <strong class="num">≈ {{ pasteTotal(g) | money }}</strong>
+          </div>
+          <div class="paste-row" *ngFor="let it of g.items; let i = index">
+            <div class="paste-what">
+              <select class="select" [ngModel]="it.input_id" (ngModelChange)="changePasteInput(it, $event)" [attr.aria-label]="'Insumo de ' + it.source">
+                <option [ngValue]="null">{{ it.input_id ? 'No está en Insumos' : it.name + ' (no está en Insumos)' }}</option>
+                <option *ngFor="let c of catalogByName" [ngValue]="c.id">{{ c.name }}</option>
+              </select>
+              <span class="small muted src">“{{ it.source }}”</span>
+              <input class="input comment" [(ngModel)]="it.comment" maxlength="120" placeholder="Comentario (opcional)" [attr.aria-label]="'Comentario de ' + it.name" />
+            </div>
+            <input class="input qty" type="number" inputmode="decimal" min="0" step="any" [(ngModel)]="it.qty" (ngModelChange)="recalc(it)" placeholder="—" [attr.aria-label]="'Cantidad de ' + it.name" />
+            <select class="select unit" *ngIf="it.input_id" [(ngModel)]="it.unit" (ngModelChange)="recalc(it)" [attr.aria-label]="'Unidad de ' + it.name">
+              <option *ngFor="let u of unitsFor(it)" [ngValue]="u.name">{{ u.name }}</option>
+            </select>
+            <input class="input unit" *ngIf="!it.input_id" [(ngModel)]="it.unit" maxlength="30" placeholder="pza" [attr.aria-label]="'Unidad de ' + it.name" />
+            <div class="input-group price">
+              <span class="addon">≈ $</span>
+              <input class="input" type="number" inputmode="decimal" min="0" step="any" [(ngModel)]="it.price" (ngModelChange)="priceTyped(it)" [attr.aria-label]="'Precio aproximado de ' + it.name" />
+            </div>
+            <button type="button" class="btn btn-ghost btn-icon" (click)="removePasteRow(g, i)" aria-label="Quitar"><app-icon name="close"></app-icon></button>
+          </div>
+        </section>
+        <div class="grid-2">
+          <div class="field">
+            <label for="p-when">¿Cuándo les recuerdo?</label>
+            <select id="p-when" class="select" [(ngModel)]="pastePreset">
+              <option value="now">Al guardar</option>
+              <option value="">Sin recordatorio</option>
+            </select>
+          </div>
+          <div class="shop-sum">
+            <span>Total aproximado</span>
+            <strong class="num">{{ pasteGrandTotal | money }}</strong>
+          </div>
+        </div>
+        <div class="form-error" *ngIf="pasteError">{{ pasteError }}</div>
+      </div>
+
+      <div class="modal-foot">
+        <ng-container *ngIf="!pasteGroups.length">
+          <span class="grow"></span>
+          <button class="btn" type="button" (click)="pasteOpen = false">Cancelar</button>
+          <button class="btn btn-primary" type="button" (click)="arrangePaste()" [disabled]="!pasteText.trim()">Acomodar lista</button>
+        </ng-container>
+        <ng-container *ngIf="pasteGroups.length">
+          <button class="btn" type="button" (click)="pasteGroups = []">Volver al texto</button>
+          <span class="grow"></span>
+          <button class="btn btn-primary" type="button" (click)="savePaste()" [disabled]="saving">
+            {{ saving ? 'Guardando…' : pasteGroups.length === 1 ? 'Crear la lista' : 'Crear ' + pasteGroups.length + ' listas' }}
+          </button>
+        </ng-container>
       </div>
     </div>
   </ng-template>
