@@ -7,13 +7,13 @@ import { Auth } from '../../services/auth';
 import { parseServerDate, todayIso } from '../../shared/format.pipes';
 import { RenderService, autoRefresh } from '../../services/render';
 import { SearchOption } from '../../shared/search-select.component';
-import { PrefNote, SauceCount, activeNotes, lineSauces, missingSauce, sauceName, trimLine } from '../../shared/line-prefs.component';
+import { PrefNote, SauceKey, activeNotes, lineSauces, missingSauce, piecesFromServer, saucesText, trimLine } from '../../shared/line-prefs.component';
 import { ExtraCharge, extrasTotal } from '../../shared/extras-editor.component';
 
 // Línea del pedido mientras se edita (preferencias escritas y salsa por pieza)
 interface EditLine {
   product_id: number; name: string; price: number; quantity: number; isNew: boolean;
-  notes: PrefNote[]; sauces: SauceCount[]; usesSauce: boolean;
+  notes: PrefNote[]; saucePieces: SauceKey[][]; usesSauce: boolean;
 }
 
 @Component({
@@ -144,6 +144,19 @@ export class OrdersPage {
     return this.history.filter(s => s.order_status === 'confirmed' && s.payment_status === 'paid').reduce((s, o) => s + Number(o.total), 0);
   }
 
+  // ---------- Pedido en grande ----------
+  // Se guarda el id: al actualizarse la lista cada 20 s, se muestra la versión más reciente
+  // y, si ya se entregó, la ventana se cierra sola.
+  focusedId: number | null = null;
+
+  get focused(): any {
+    return this.focusedId === null ? null : this.active.find(o => o.id === this.focusedId) ?? null;
+  }
+
+  focusOn(o: any) {
+    this.focusedId = o.id;
+  }
+
   // ---------- Acciones ----------
 
   async deliver(o: any) {
@@ -233,7 +246,7 @@ export class OrdersPage {
     this.editLines = (o.items ?? []).map((i: any) => ({
       product_id: i.product_id, name: i.name, price: Number(i.unit_price), quantity: Number(i.quantity), isNew: false,
       notes: (Array.isArray(i.notes) ? i.notes : []).map((n: any) => ({ quantity: Number(n.quantity), note: String(n.note) })),
-      sauces: (Array.isArray(i.sauces) ? i.sauces : []).map((x: any) => ({ sauce: x.sauce, quantity: Number(x.quantity) })),
+      saucePieces: piecesFromServer(i.sauces, Number(i.quantity)),
       usesSauce: !!i.uses_sauce,
     }));
     this.editExtras = (Array.isArray(o.extras) ? o.extras : []).map((x: any) => ({ concept: String(x.concept), amount: Number(x.amount) }));
@@ -276,7 +289,7 @@ export class OrdersPage {
       return;
     }
     this.editLines = [...this.editLines, {
-      product_id: p.id, name: p.name, price: Number(p.price), quantity: 1, isNew: true, notes: [], sauces: [], usesSauce: !!p.uses_sauce,
+      product_id: p.id, name: p.name, price: Number(p.price), quantity: 1, isNew: true, notes: [], saucePieces: [], usesSauce: !!p.uses_sauce,
     }];
     this.editError = '';
     this.refreshAddOptions();
@@ -308,7 +321,7 @@ export class OrdersPage {
 
   // Texto de la salsa por pieza: "2 BBQ · 1 Búfalo"
   sauceText(list: any[] | null | undefined): string {
-    return (list ?? []).map(x => `${x.quantity} ${sauceName(x.sauce)}`).join(' · ');
+    return saucesText(list);
   }
 
   extrasSum(list: any[] | null | undefined): number {
@@ -324,14 +337,14 @@ export class OrdersPage {
   }
 
   // ---- Cómo se cuadra el cobro al editar ----
+  // Si ya había pagado, SOLO se cuadra la diferencia:
+  //   · la cuenta subió → falta que pague la diferencia (con el método que elija, puede ser otro)
+  //   · la cuenta bajó  → se le regresa la diferencia
+  // Nunca se regresa todo lo cobrado para volver a cobrarlo.
+
   // Ya estaba cobrado
   get editWasPaid(): boolean {
     return this.editing?.payment_status === 'paid';
-  }
-
-  // Mismo método que el cobro anterior: solo se cuadra la diferencia
-  get editSameMethod(): boolean {
-    return this.editWasPaid && this.editPaid && this.editMethodId === this.editing?.payment_method_id;
   }
 
   // Nuevo total − lo que ya se había cobrado (positivo = falta cobrar; negativo = hay que regresar)
@@ -339,18 +352,36 @@ export class OrdersPage {
     return Math.round((this.editTotal - this.editOldTotal) * 100) / 100;
   }
 
-  // Hay que regresar dinero: bajó el total, se cambió de método o se quitó el cobro
+  // Hay que regresar dinero solo si ya pagó y la cuenta bajó
   get editRefund(): number {
-    if (!this.editWasPaid) return 0;
-    if (!this.editPaid || !this.editSameMethod) return this.editOldTotal;
-    return this.editDiff < 0 ? -this.editDiff : 0;
+    return this.editWasPaid && this.editPaid && this.editDiff < 0 ? -this.editDiff : 0;
   }
 
-  // Cuánto hay que cobrar ahora y si se cobra en efectivo
+  // Cuánto hay que cobrar ahora: la diferencia (si ya pagó) o el total (si estaba por cobrar)
   get editToCharge(): number {
     if (!this.editPaid) return 0;
-    if (this.editSameMethod) return this.editDiff > 0 ? this.editDiff : 0;
+    if (this.editWasPaid) return this.editDiff > 0 ? this.editDiff : 0;
     return this.editTotal;
+  }
+
+  setEditPaid(v: boolean) {
+    this.editPaid = v;
+    this.editRefundDone = false;
+    this.editDiffDone = false;
+    this.editError = '';
+  }
+
+  pickEditMethod(id: number) {
+    this.editMethodId = id;
+    this.editRefundDone = false;
+    this.editDiffDone = false;
+  }
+
+  // "Transferencia" o "Transferencia + Efectivo" si una parte se cobró con otro método
+  paidWith(o: any): string {
+    const names = [o?.payment_method, ...(o?.payment_parts ?? []).filter((x: any) => Number(x.amount) > 0).map((x: any) => x.payment_method)]
+      .filter(Boolean);
+    return [...new Set(names)].join(' + ');
   }
 
   private num(v: any): number | null {
@@ -359,11 +390,11 @@ export class OrdersPage {
 
   // Lo que entregó el cliente para lo que se cobra ahora
   get editReceived(): number | null {
-    return this.num(this.editSameMethod ? this.editDiffCash : this.editCash);
+    return this.num(this.editWasPaid ? this.editDiffCash : this.editCash);
   }
 
-  setEditReceived(v: number) {
-    if (this.editSameMethod) this.editDiffCash = v;
+  setEditReceived(v: any) {
+    if (this.editWasPaid) this.editDiffCash = v;
     else this.editCash = v;
   }
 
@@ -417,8 +448,8 @@ export class OrdersPage {
         return;
       }
     }
-    if (this.editToCharge > 0 && !this.editIsCash && this.editSameMethod && !this.editDiffDone) {
-      this.editError = `Confirma que ya cobraste la diferencia de $${this.editToCharge.toFixed(2)}`;
+    if (this.editToCharge > 0 && !this.editIsCash && this.editWasPaid && !this.editDiffDone) {
+      this.editError = `Confirma que ya te pagó la diferencia de $${this.editToCharge.toFixed(2)}`;
       return;
     }
     if (this.editRefund > 0 && !this.editRefundDone) {
@@ -436,14 +467,15 @@ export class OrdersPage {
         payment: this.editPaid
           ? {
               payment_method_id: this.editMethodId,
-              cash_received: !this.editSameMethod && this.editIsCash ? this.editReceived : null,
-              difference_received: this.editSameMethod && this.editIsCash && this.editToCharge > 0 ? this.editReceived : null,
+              // Ya había pagado: el método es con el que paga (o se le regresa) la diferencia
+              cash_received: !this.editWasPaid && this.editIsCash ? this.editReceived : null,
+              difference_received: this.editWasPaid && this.editIsCash && this.editToCharge > 0 ? this.editReceived : null,
             }
           : null,
         reason: this.editReason.trim() || undefined,
       });
       const adj = r.edit?.payment_adjustment;
-      const extra = adj?.type === 'refund' || adj?.type === 'removed' ? ` Regresaste $${Number(adj.amount).toFixed(2)}.`
+      const extra = adj?.type === 'refund' ? ` Regresaste $${Number(adj.amount).toFixed(2)}.`
         : Number(adj?.change) > 0 ? ` Cambio: $${Number(adj.change).toFixed(2)}.` : '';
       this.ui.success(`Pedido #${this.editing.id} actualizado.${extra}`);
       this.editing = null;

@@ -2,25 +2,30 @@
 //
 // · Preferencias: solo se escriben (sin opciones). Cada una dice para cuántas piezas es ("1 sin cebolla").
 //   Al tocar una preferencia se quita (queda tachada) y al tocarla otra vez se vuelve a poner.
-// · Salsa: solo en los productos que la llevan (Macizas, Hotdog 3/4, Inge, Boneless…):
-//   BBQ, Búfalo, Mango habanero o Sin salsa. Al tocar una salsa se pone o se quita;
-//   con varias piezas, los botones − / + reparten cuántas llevan cada una.
+// · Salsa: solo en los productos que la llevan (Macizas, Hotdog 3/4, Inge, Boneless…).
+//   Cada pieza lleva hasta 3: BBQ, Búfalo, Mango habanero o Sin salsa. Tocar una salsa la pone o la quita.
+//   Con varias piezas, cada una tiene su renglón y "Igual en todas" copia la de la primera.
 //
-// <app-line-prefs [line]="l"></app-line-prefs>   (l: { quantity, notes, sauces?, usesSauce? })
+// <app-line-prefs [line]="l"></app-line-prefs>   (l: { quantity, notes, saucePieces?, usesSauce? })
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { autoRefresh } from '../services/render';
 
 export type SauceKey = 'bbq' | 'bufalo' | 'mango' | 'sin';
 export interface PrefNote { quantity: number; note: string; off?: boolean; }
-export interface SauceCount { sauce: SauceKey; quantity: number; }
-export interface PrefLine { quantity: number; notes: PrefNote[]; sauces?: SauceCount[]; usesSauce?: boolean; }
+/** Como se guarda en el servidor: piezas con la misma combinación de salsas. */
+export interface SauceGroup { sauces: SauceKey[]; quantity: number; }
+/** saucePieces[i] = salsas de la pieza i (máximo 3). */
+export interface PrefLine { quantity: number; notes: PrefNote[]; saucePieces?: SauceKey[][]; usesSauce?: boolean; }
+
+export const MAX_SAUCES = 3;
 
 export const SAUCES: { key: SauceKey; name: string; short: string }[] = [
   { key: 'bbq', name: 'BBQ', short: 'BBQ' },
   { key: 'bufalo', name: 'Búfalo', short: 'BUFF' },
   { key: 'mango', name: 'Mango habanero', short: 'MH' },
-  { key: 'sin', name: 'Sin salsa', short: 'Sin salsa' },
+  { key: 'sin', name: 'Sin salsa', short: 'Sin' },
 ];
+const KEYS = SAUCES.map(s => s.key);
 
 export function sauceName(k: string): string {
   return SAUCES.find(s => s.key === k)?.name ?? k;
@@ -30,64 +35,98 @@ function sum(list: { quantity: number }[] | undefined): number {
   return (list ?? []).reduce((t, x) => t + (Number(x.quantity) || 0), 0);
 }
 
+function sortKeys(list: SauceKey[]): SauceKey[] {
+  return [...new Set(list)].filter(k => KEYS.includes(k)).sort((a, b) => KEYS.indexOf(a) - KEYS.indexOf(b)).slice(0, MAX_SAUCES);
+}
+
+/** De lo que manda el servidor (también el formato anterior {sauce, quantity}) a una lista por pieza. */
+export function piecesFromServer(list: any[] | null | undefined, quantity: number): SauceKey[][] {
+  const out: SauceKey[][] = [];
+  for (const g of list ?? []) {
+    const keys = sortKeys(Array.isArray(g?.sauces) ? g.sauces : g?.sauce ? [g.sauce] : []);
+    for (let i = 0; i < Number(g?.quantity) && out.length < quantity; i++) if (keys.length) out.push([...keys]);
+  }
+  return out;
+}
+
+/** Agrupa las piezas iguales: [{ sauces: ['bbq','bufalo'], quantity: 1 }, …] */
+export function groupPieces(pieces: SauceKey[][] | undefined, quantity = Infinity): SauceGroup[] {
+  const map = new Map<string, SauceGroup>();
+  (pieces ?? []).slice(0, quantity).forEach(p => {
+    const keys = sortKeys(p ?? []);
+    if (!keys.length) return;
+    const id = keys.join('+');
+    const g = map.get(id);
+    if (g) g.quantity++;
+    else map.set(id, { sauces: keys, quantity: 1 });
+  });
+  return [...map.values()];
+}
+
+/** "1 BBQ + Búfalo · 2 Sin salsa" (acepta también el formato anterior). */
+export function saucesText(list: any[] | null | undefined): string {
+  return (list ?? []).map((g: any) => {
+    const keys: string[] = Array.isArray(g?.sauces) ? g.sauces : g?.sauce ? [g.sauce] : [];
+    return `${g.quantity} ${keys.map(sauceName).join(' + ')}`;
+  }).join(' · ');
+}
+
 /** Preferencias que sí se guardan (las tachadas no). */
 export function activeNotes(l: PrefLine): { quantity: number; note: string }[] {
   return (l.notes ?? []).filter(n => !n.off).map(n => ({ quantity: n.quantity, note: n.note }));
 }
 
 /** Salsas que se guardan (solo si el producto lleva salsa). */
-export function lineSauces(l: PrefLine): SauceCount[] {
-  return l.usesSauce ? (l.sauces ?? []).filter(s => s.quantity > 0).map(s => ({ sauce: s.sauce, quantity: s.quantity })) : [];
+export function lineSauces(l: PrefLine): SauceGroup[] {
+  return l.usesSauce ? groupPieces(l.saucePieces, l.quantity) : [];
 }
 
 /** Piezas a las que les falta elegir salsa. */
 export function missingSauce(l: PrefLine): number {
-  return l.usesSauce ? Math.max(0, l.quantity - sum(l.sauces)) : 0;
+  if (!l.usesSauce) return 0;
+  let n = 0;
+  for (let i = 0; i < l.quantity; i++) if (!(l.saucePieces?.[i]?.length)) n++;
+  return n;
 }
 
 /** Si bajan las piezas, se quitan preferencias y salsas desde la última (igual que el servidor). */
 export function trimLine(l: PrefLine) {
-  const cut = (list: { quantity: number; off?: boolean }[]) => {
-    let extra = sum(list.filter(x => !x.off)) - l.quantity;
-    for (let i = list.length - 1; i >= 0 && extra > 0; i--) {
-      if (list[i].off) continue;
-      const take = Math.min(extra, list[i].quantity);
-      list[i].quantity -= take;
-      extra -= take;
-    }
-    for (const x of list) if (x.off) x.quantity = Math.min(x.quantity, l.quantity);
-  };
+  let extra = sum((l.notes ?? []).filter(x => !x.off)) - l.quantity;
   l.notes = l.notes ?? [];
-  cut(l.notes);
-  l.notes = l.notes.filter(n => n.quantity > 0);
-  if (l.sauces?.length) {
-    cut(l.sauces);
-    l.sauces = l.sauces.filter(x => x.quantity > 0);
+  for (let i = l.notes.length - 1; i >= 0 && extra > 0; i--) {
+    if (l.notes[i].off) continue;
+    const take = Math.min(extra, l.notes[i].quantity);
+    l.notes[i].quantity -= take;
+    extra -= take;
   }
+  for (const x of l.notes) if (x.off) x.quantity = Math.min(x.quantity, l.quantity);
+  l.notes = l.notes.filter(n => n.quantity > 0);
+  if (l.saucePieces && l.saucePieces.length > l.quantity) l.saucePieces = l.saucePieces.slice(0, l.quantity);
 }
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Default,
   selector: 'app-line-prefs',
   template: `
-    <!-- Salsa -->
+    <!-- Salsa: hasta 3 por pieza -->
     <div class="sauces" *ngIf="line.usesSauce">
       <div class="sauce-head">
         <span class="small strong">Salsa</span>
-        <span class="small missing" *ngIf="missing">Falta elegir {{ line.quantity > 1 ? 'en ' + missing : '' }}</span>
+        <span class="small muted">hasta {{ max }} por pieza</span>
+        <span class="small missing" *ngIf="missing">Falta elegir{{ line.quantity > 1 ? ' en ' + missing : '' }}</span>
+        <span class="grow"></span>
+        <button type="button" class="link small" *ngIf="canCopy" (click)="copyFirst()">Igual en todas</button>
       </div>
-      <div class="sauce-row">
-        <div class="sauce" *ngFor="let s of sauces" [class.on]="count(s.key) > 0" [class.none]="s.key === 'sin'">
-          <button type="button" class="sauce-btn" (click)="toggleSauce(s.key)" [attr.aria-pressed]="count(s.key) > 0"
-                  [attr.aria-label]="(count(s.key) ? 'Quitar ' : 'Poner ') + s.name">
-            <span class="num cnt" *ngIf="line.quantity > 1 && count(s.key)">{{ count(s.key) }}</span>{{ s.name }}
-          </button>
-          <span class="sauce-step" *ngIf="line.quantity > 1 && count(s.key) > 0">
-            <button type="button" (click)="stepSauce(s.key, -1)" [attr.aria-label]="'Una menos con ' + s.name">−</button>
-            <button type="button" (click)="stepSauce(s.key, 1)" [disabled]="!missing" [attr.aria-label]="'Una más con ' + s.name">+</button>
-          </span>
+      <div class="piece" *ngFor="let i of rows" [class.empty]="!piece(i).length">
+        <span class="piece-label small" *ngIf="line.quantity > 1">{{ i + 1 }}</span>
+        <div class="sauce-row">
+          <button type="button" class="sauce" *ngFor="let s of sauces" [class.on]="has(i, s.key)" [class.none]="s.key === 'sin'"
+                  (click)="toggle(i, s.key)" [attr.aria-pressed]="has(i, s.key)"
+                  [attr.aria-label]="(has(i, s.key) ? 'Quitar ' : 'Poner ') + s.name + (line.quantity > 1 ? ' en la pieza ' + (i + 1) : '')"
+                  [title]="s.name">{{ line.quantity > 1 ? s.short : s.name }}</button>
         </div>
       </div>
+      <div class="small hint" *ngIf="hint">{{ hint }}</div>
     </div>
 
     <!-- Preferencias escritas: tocar = quitar / volver a poner -->
@@ -124,17 +163,18 @@ export function trimLine(l: PrefLine) {
   styles: [`
     :host { display: block; }
     .sauces { padding: 0 0 8px; }
-    .sauce-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .sauce-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .grow { flex: 1; }
     .missing { color: var(--danger); font-weight: 650; }
+    .piece { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    .piece-label { width: 22px; height: 22px; flex: none; border-radius: 99px; background: var(--surface-3); color: var(--text-2); font-weight: 700; display: grid; place-items: center; }
+    .piece.empty .piece-label { background: var(--danger-soft); color: var(--danger); }
     .sauce-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .sauce { display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); overflow: hidden; }
+    .sauce { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: inherit;
+             font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
     .sauce.on { background: var(--ink); border-color: var(--ink); color: #fff; }
     .sauce.none.on { background: var(--text-2); border-color: var(--text-2); }
-    .sauce-btn { height: 32px; padding: 0 12px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .cnt { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--brand); color: var(--brand-ink); font-size: 12px; display: inline-grid; place-items: center; }
-    .sauce-step { display: inline-flex; border-left: 1px solid rgba(255,255,255,.25); }
-    .sauce-step button { width: 28px; height: 32px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
-    .sauce-step button:disabled { opacity: .35; cursor: default; }
+    .hint { color: var(--danger); margin-top: 4px; }
     .prefs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 6px; }
     .pref { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 11px; border-radius: 999px; border: 1px solid transparent;
             background: var(--warning-soft); color: #7a4900; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -155,45 +195,64 @@ export class LinePrefsComponent {
   @Input() name = '';
 
   readonly sauces = SAUCES;
+  readonly max = MAX_SAUCES;
   editing = false;
   text = '';
   qty = 1;
+  hint = '';
+  private hintTimer: any = null;
+  private rowsCache: number[] = [];
 
   // ---------- Salsa ----------
 
-  count(k: SauceKey): number {
-    return this.line.sauces?.find(s => s.sauce === k)?.quantity ?? 0;
+  // [0, 1, …, cantidad − 1] (misma lista mientras no cambie la cantidad)
+  get rows(): number[] {
+    if (this.rowsCache.length !== this.line.quantity) this.rowsCache = Array.from({ length: this.line.quantity }, (_, i) => i);
+    return this.rowsCache;
+  }
+
+  piece(i: number): SauceKey[] {
+    return this.line.saucePieces?.[i] ?? [];
+  }
+
+  has(i: number, k: SauceKey): boolean {
+    return this.piece(i).includes(k);
   }
 
   get missing(): number {
     return missingSauce(this.line);
   }
 
-  private setCount(k: SauceKey, n: number) {
-    const list = (this.line.sauces ?? []).filter(s => s.sauce !== k);
-    if (n > 0) list.push({ sauce: k, quantity: n });
-    // Siempre en el mismo orden: BBQ, Búfalo, Mango habanero, Sin salsa
-    this.line.sauces = list.sort((a, b) => SAUCES.findIndex(s => s.key === a.sauce) - SAUCES.findIndex(s => s.key === b.sauce));
+  // "Igual en todas": la primera pieza ya tiene salsa y alguna otra es distinta
+  get canCopy(): boolean {
+    if (this.line.quantity < 2 || !this.piece(0).length) return false;
+    const first = this.piece(0).join('+');
+    return this.rows.some(i => this.piece(i).join('+') !== first);
   }
 
-  // Tocar: si ya está, se quita; si no, se pone en las piezas que faltan
-  // (si ya no falta ninguna, se le pasa una pieza de otra salsa)
-  toggleSauce(k: SauceKey) {
-    if (this.count(k) > 0) return this.setCount(k, 0);
-    const free = this.missing;
-    if (free > 0) return this.setCount(k, free);
-    if (this.line.quantity === 1) {
-      this.line.sauces = [];
-      return this.setCount(k, 1);
+  private setPiece(i: number, keys: SauceKey[]) {
+    const list = [...(this.line.saucePieces ?? [])];
+    while (list.length < this.line.quantity) list.push([]);
+    list[i] = sortKeys(keys);
+    this.line.saucePieces = list.slice(0, this.line.quantity);
+  }
+
+  // Tocar: si ya está, se quita; si no, se pone (máximo 3 por pieza)
+  toggle(i: number, k: SauceKey) {
+    const cur = this.piece(i);
+    if (cur.includes(k)) return this.setPiece(i, cur.filter(x => x !== k));
+    if (cur.length >= MAX_SAUCES) {
+      this.hint = `Máximo ${MAX_SAUCES} salsas por pieza: quita una para poner otra.`;
+      clearTimeout(this.hintTimer);
+      this.hintTimer = setTimeout(() => { this.hint = ''; this.refresher.schedule(); }, 2500);
+      return;
     }
-    const from = [...(this.line.sauces ?? [])].reverse().find(s => s.quantity > 0);
-    if (from) this.setCount(from.sauce, from.quantity - 1);
-    this.setCount(k, 1);
+    this.setPiece(i, [...cur, k]);
   }
 
-  stepSauce(k: SauceKey, d: number) {
-    if (d > 0 && !this.missing) return;
-    this.setCount(k, Math.max(0, this.count(k) + d));
+  copyFirst() {
+    const first = this.piece(0);
+    this.line.saucePieces = this.rows.map(() => [...first]);
   }
 
   // ---------- Preferencias ----------

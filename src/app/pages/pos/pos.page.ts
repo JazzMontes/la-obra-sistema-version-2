@@ -8,14 +8,26 @@ import { Auth } from '../../services/auth';
 import { CashFund, CashFundService } from '../../services/cash-fund';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
-import { PrefNote, SauceCount, activeNotes, lineSauces, missingSauce, trimLine } from '../../shared/line-prefs.component';
+import { PrefNote, SauceKey, activeNotes, lineSauces, missingSauce, trimLine } from '../../shared/line-prefs.component';
 import { ExtraCharge, extrasTotal } from '../../shared/extras-editor.component';
 
 // notes: preferencias escritas por pieza, ej. [{ quantity: 1, note: 'sin cebolla' }] (la suma nunca pasa de quantity)
-// sauces: salsa por pieza en los productos que la llevan, ej. [{ sauce: 'bbq', quantity: 2 }]
-interface CartLine { product: any; quantity: number; notes: PrefNote[]; sauces: SauceCount[]; usesSauce: boolean; }
+// saucePieces: salsas de cada pieza (hasta 3) en los productos que la llevan, ej. [['bbq'], ['bbq','bufalo']]
+interface CartLine { product: any; quantity: number; notes: PrefNote[]; saucePieces: SauceKey[][]; usesSauce: boolean; }
 
 const RECENT_KEY = 'la_obra_pos_recent';
+// Orden del punto de venta (copia en este equipo por si no hay conexión)
+const LAYOUT_KEY = 'la_obra_pos_layout';
+const LAYOUT_PENDING_KEY = 'la_obra_pos_layout_pending';
+
+// Acomoda la lista según el orden guardado; lo que no está en el orden va al final, como venía
+function byOrder<T extends { id: number }>(list: T[], order: number[]): T[] {
+  const pos = new Map(order.map((id, i) => [id, i]));
+  return list
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => (pos.get(a.x.id) ?? 1e6 + a.i) - (pos.get(b.x.id) ?? 1e6 + b.i))
+    .map(e => e.x);
+}
 
 function readList(key: string): any[] {
   try {
@@ -143,9 +155,10 @@ export class PosPage {
         this.api.get('categories/index.php'),
         this.api.get('payment-methods/index.php'),
       ]);
-      this.products = p.products.filter((x: any) => x.status === 'active');
+      const layout = await this.loadLayout();
+      this.products = byOrder(p.products.filter((x: any) => x.status === 'active'), layout.products);
       const used = new Set(this.products.map(x => x.category?.id));
-      this.categories = c.categories.filter((x: any) => x.status === 'active' && used.has(x.id));
+      this.categories = byOrder(c.categories.filter((x: any) => x.status === 'active' && used.has(x.id)), layout.categories);
       this.methods = m.payment_methods.filter((x: any) => x.status === 'active');
     } catch (e) {
       this.ui.error(errorMessage(e, 'No se pudo cargar el menú'));
@@ -153,6 +166,62 @@ export class PosPage {
       this.loading = false;
     }
   }
+
+  // ---------- Acomodar productos y categorías (mantener presionado y arrastrar) ----------
+
+  private async loadLayout(): Promise<{ products: number[]; categories: number[] }> {
+    let local: any = {};
+    try {
+      local = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}') || {};
+    } catch {}
+    const fromLocal = { products: Array.isArray(local.products) ? local.products : [], categories: Array.isArray(local.categories) ? local.categories : [] };
+    // Si se acomodó sin conexión, primero se sube lo de este equipo
+    if (localStorage.getItem(LAYOUT_PENDING_KEY)) {
+      try {
+        await this.api.put('pos/save-layout.php', fromLocal);
+        localStorage.removeItem(LAYOUT_PENDING_KEY);
+      } catch {
+        return fromLocal;
+      }
+    }
+    try {
+      const l = (await this.api.get('pos/layout.php')).layout;
+      const out = { products: l?.products ?? [], categories: l?.categories ?? [] };
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(out));
+      return out;
+    } catch {
+      return fromLocal;
+    }
+  }
+
+  async saveLayout() {
+    const data = { products: this.products.map(p => p.id), categories: this.categories.map(c => c.id) };
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(data));
+    } catch {}
+    try {
+      await this.api.put('pos/save-layout.php', data);
+      localStorage.removeItem(LAYOUT_PENDING_KEY);
+    } catch {
+      try {
+        localStorage.setItem(LAYOUT_PENDING_KEY, '1');
+      } catch {}
+      this.ui.info('El orden quedó en este equipo; se guardará para todos cuando haya conexión.');
+    }
+  }
+
+  // Se arrastró un producto: se mueve dentro de lo que se ve (categoría o búsqueda) y se respeta el resto
+  sortProducts(visibleNow: any[]) {
+    const ids = new Set(visibleNow.map(p => p.id));
+    const queue = [...visibleNow];
+    this.products = this.products.map(p => (ids.has(p.id) ? queue.shift() : p));
+  }
+
+  sortCategories(list: any[]) {
+    this.categories = list;
+  }
+
+  trackId = (_: number, x: any) => x.id;
 
   get visible(): any[] {
     return this.memo.get('visible', [this.products, this.query, this.category, this.recentIds], () => {
@@ -215,7 +284,7 @@ export class PosPage {
     }
     const line = this.cart.find(l => l.product.id === p.id);
     if (line) line.quantity++;
-    else this.cart.push({ product: p, quantity: 1, notes: [], sauces: [], usesSauce: !!p.uses_sauce });
+    else this.cart.push({ product: p, quantity: 1, notes: [], saucePieces: [], usesSauce: !!p.uses_sauce });
   }
 
   change(line: CartLine, delta: number) {

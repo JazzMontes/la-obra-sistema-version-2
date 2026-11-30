@@ -553,3 +553,37 @@
 .ticket-foot .sub-line {
   margin-bottom: 4px;
 }
+
+// ---------- Acomodar arrastrando ----------
+// Sin menú del navegador ni selección de texto al mantener presionado
+.tiles .tile,
+.cats button {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.tiles.sorting .tile:not(.sort-dragging),
+.cats.sorting button[data-sort-id]:not(.sort-dragging) {
+  opacity: 0.75;
+}
+
+.tile.sort-dragging,
+.cats button.sort-dragging {
+  transform: scale(1.05);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
+  z-index: 2;
+  position: relative;
+  cursor: grabbing;
+}
+
+.tiles.sorting,
+.cats.sorting {
+  cursor: grabbing;
+}
+
+.tile img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}

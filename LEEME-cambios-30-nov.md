@@ -1,22 +1,33 @@
-# Cambios del 30 de noviembre (salsas, cargos extra y reventa)
+# Cambios del 30 de noviembre
 
-## Qué correr en Supabase (una sola vez)
-SQL Editor → New query → pega **`supabase/21_salsas_extras_reventa.sql`** → Run.
+## Qué correr en Supabase (en este orden, una sola vez cada uno)
+SQL Editor → New query → pega el archivo → Run.
 
-- No borra nada: solo agrega columnas nuevas (opcionales) y actualiza funciones.
-- Los pedidos, ventas, recetas, insumos y preferencias que ya tienes se quedan igual.
-- La primera vez marca como "lleva salsa" a Macizas, Hotdog 3/4, Inge y Boneless (por nombre o porque su descripción dice "salsa a elegir").
-  Si vuelves a correrlo, ya no toca esa marca (respeta lo que cambies a mano).
-- `instalar_todo.sql` (y su .zip) ya incluye el 21, por si algún día instalas desde cero.
+1. `supabase/21_salsas_extras_reventa.sql` (si todavía no lo corriste)
+2. `supabase/22_orden_pos_salsas_cobro.sql`
 
-## Qué cambió en la app
-1. **Cargos extra** en la cuenta (punto de venta y editar pedido): qué es y cuánto se cobra. Se suman al total, no van en ningún producto.
-2. **Preferencias**: se tocan para quitarlas y se vuelven a tocar para ponerlas (quedan tachadas mientras están quitadas).
-3. **Preferencias solo escritas** (ya no salen opciones). En los productos con salsa se elige **BBQ, Búfalo, Mango habanero o Sin salsa** por pieza; no deja cobrar si falta elegirla.
-4. **Recetas según la salsa** (Productos → Receta): cada ingrediente va "con cualquier salsa" o "solo con BBQ / Búfalo / Mango habanero / Sin salsa". Al entregar se descuenta lo de la salsa elegida y se ve el costo con cada salsa.
-5. **Reventa**: en el producto se ve la diferencia que entra a la caja por cada uno (precio − costo). En el corte de caja aparece cuánto entró por reventa, cuánto repone la compra y cuánto es ganancia.
-6. **Fotos de producto a la mitad de alto** (punto de venta y Productos).
-7. **Editar pedido**: ahora deja agregar/quitar preferencias (descripciones) a cada producto, cambiar la salsa y los cargos extra.
+- Ninguno borra nada: solo agregan tablas/columnas y actualizan funciones. Tus pedidos, ventas, recetas y cobros se quedan igual.
+- Las salsas guardadas con el 21 (una por pieza) se pasan solas al formato nuevo, con el mismo significado.
+- `instalar_todo.sql` (y su .zip) ya incluye el 21 y el 22, por si algún día instalas desde cero.
 
-Archivos nuevos: `src/app/shared/line-prefs.component.ts`, `src/app/shared/extras-editor.component.ts`, `supabase/21_salsas_extras_reventa.sql`.
+## Segunda ronda (22)
+1. **Acomodar el punto de venta**: mantén presionado un producto o una categoría (medio segundo) y arrástralo a donde quieras.
+   El orden se guarda para todos los equipos (si no hay conexión, queda en el equipo y se sube después). En "Recientes" no se acomoda.
+2. **Hasta 3 salsas por pieza** (BBQ, Búfalo, Mango habanero o Sin salsa). Con varias piezas, cada una tiene su renglón;
+   "Igual en todas" copia la de la primera. En la receta, lo de cada salsa se reparte entre las que lleve (mitad y mitad, tercios).
+3. **Pedidos en curso**: letra más grande y, al tocar una tarjeta, se abre en grande con salsas, preferencias y cargos extra
+   (desde ahí: Editar, Cobrar o Entregar).
+4. **Cobro al editar un pedido**: primero pregunta "¿Ya te había pagado?".
+   - Si ya pagó y la cuenta **subió**: solo pide cobrar la diferencia y preguntas **cómo te la paga** (puede ser otro método;
+     en el corte quedan separados, ej. $125 transferencia + $500 efectivo).
+   - Si la cuenta **bajó**: te dice cuánto regresar (y por qué método).
+   - Ya nunca pide regresar todo lo cobrado para volver a cobrarlo.
+   - "No, aún no me paga": quita el cobro y el pedido queda por cobrar.
+
+## Primera ronda (21)
+Cargos extra en la cuenta · preferencias que se quitan/ponen al tocarlas · preferencias solo escritas · recetas según la salsa ·
+diferencia de reventa (producto y corte de caja) · fotos de producto a la mitad de alto · descripciones al editar un pedido.
+
+Archivos nuevos: `src/app/shared/line-prefs.component.ts`, `src/app/shared/extras-editor.component.ts`,
+`src/app/shared/sortable.directive.ts`, `supabase/21_salsas_extras_reventa.sql`, `supabase/22_orden_pos_salsas_cobro.sql`.
 No se tocaron los archivos de conexión con GitHub Pages ni con Supabase.

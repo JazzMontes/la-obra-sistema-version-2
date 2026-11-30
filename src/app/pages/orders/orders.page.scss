@@ -1,14 +1,24 @@
 .board {
   display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
 }
 
 .order {
   display: flex;
   flex-direction: column;
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-top: 4px solid var(--info);
+  cursor: pointer;
+  transition: box-shadow 0.15s, transform 0.15s;
+
+  &:hover {
+    box-shadow: var(--shadow-md, 0 6px 20px rgba(0, 0, 0, 0.08));
+  }
+
+  &:active {
+    transform: scale(0.99);
+  }
 
   &.late {
     border-top-color: var(--danger);
@@ -27,18 +37,27 @@
   }
 }
 
+// Letra más grande en "En curso" para leerla de lejos
 .order-id {
   font-weight: 750;
-  font-size: 17px;
+  font-size: 21px;
 }
 
 .items {
   list-style: none;
   margin: 12px 0;
   padding: 0;
-  font-size: 15px;
-  line-height: 1.7;
+  font-size: 18px;
+  line-height: 1.6;
   flex: 1;
+
+  li + li {
+    margin-top: 4px;
+  }
+
+  .item-note {
+    font-size: 14px;
+  }
 }
 
 .order-foot {
@@ -51,7 +70,7 @@
   flex-wrap: wrap;
 
   strong {
-    font-size: 17px;
+    font-size: 21px;
   }
 }
 
@@ -417,5 +436,102 @@ div.item-notes {
     width: 13px;
     height: 13px;
     color: var(--muted);
+  }
+}
+
+// ---------- Pedido en grande ----------
+.focus-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.focus-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 15px;
+
+  app-icon {
+    width: 15px;
+    height: 15px;
+    vertical-align: -2px;
+  }
+}
+
+.focus-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  > li {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.focus-line {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.focus-qty {
+  min-width: 56px;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.focus-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0 70px;
+
+  .item-note {
+    margin: 0;
+    padding: 5px 14px;
+    font-size: 18px;
+  }
+}
+
+.focus-extra {
+  display: flex;
+  justify-content: space-between;
+  font-size: 20px;
+  color: var(--text-2);
+}
+
+.focus-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 16px;
+  font-size: 20px;
+  font-weight: 650;
+
+  strong {
+    font-size: 32px;
+    font-weight: 800;
+  }
+}
+
+@media (max-width: 640px) {
+  .focus-line {
+    font-size: 23px;
+  }
+
+  .focus-qty {
+    min-width: 44px;
+    font-size: 25px;
+  }
+
+  .focus-notes {
+    margin-left: 0;
   }
 }

@@ -20,18 +20,22 @@
           <app-icon name="search"></app-icon>
           <input class="input" [(ngModel)]="query" placeholder="Buscar producto" />
         </div>
-        <div class="cats">
+        <!-- Mantén presionada una categoría y arrástrala para cambiarla de lugar -->
+        <div class="cats" [appSortable]="categories" (sortChange)="sortCategories($event)" (sortEnd)="saveLayout()">
           <button type="button" [class.active]="!category" (click)="category = null">Todo</button>
           <button type="button" class="recent-cat" *ngIf="recentProducts.length" [class.active]="category === 'recent'" (click)="category = 'recent'"><app-icon name="history"></app-icon>Recientes</button>
-          <button type="button" *ngFor="let c of categories" [class.active]="category === c.id" (click)="category = c.id">{{ c.name }}</button>
+          <button type="button" *ngFor="let c of categories; trackBy: trackId" [attr.data-sort-id]="c.id" [class.active]="category === c.id" (click)="category = c.id">{{ c.name }}</button>
         </div>
       </div>
 
-      <div class="tiles" *ngIf="!loading">
+      <!-- Mantén presionado un producto y arrástralo para cambiarlo de lugar (no en "Recientes") -->
+      <div class="tiles" *ngIf="!loading" [appSortable]="visible" [sortDisabled]="category === 'recent'"
+           (sortChange)="sortProducts($event)" (sortEnd)="saveLayout()">
         <button
           type="button"
           class="tile"
-          *ngFor="let p of visible"
+          *ngFor="let p of visible; trackBy: trackId"
+          [attr.data-sort-id]="p.id"
           (click)="tap(p, $event)"
           [class.off]="!p.is_available"
           [class.in-cart]="qtyInCart(p) > 0"
@@ -57,7 +61,7 @@
       <div class="tiles" *ngIf="loading">
         <div class="tile skeleton-tile" *ngFor="let i of [1, 2, 3, 4, 5, 6]"></div>
       </div>
-      <p class="tap-hint small muted" *ngIf="!loading && visible.length">Toca el lado derecho de un producto para sumar y el izquierdo para restar.</p>
+      <p class="tap-hint small muted" *ngIf="!loading && visible.length">Toca el lado derecho de un producto para sumar y el izquierdo para restar. Mantén presionado un producto o una categoría para moverlo de lugar.</p>
       <div class="empty" *ngIf="!loading && !visible.length">
         <app-icon name="products"></app-icon>
         <h3>Sin productos</h3>

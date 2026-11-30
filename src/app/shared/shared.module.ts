@@ -26,12 +26,13 @@ import { StreetMapComponent } from './street-map.component';
 import { NetworkButtonComponent } from './network-button.component';
 import { LinePrefsComponent } from './line-prefs.component';
 import { ExtrasEditorComponent } from './extras-editor.component';
+import { SortableDirective } from './sortable.directive';
 
 const IONIC = [IonButtons, IonContent, IonHeader, IonMenuButton, IonModal, IonRefresher, IonRefresherContent, IonTitle, IonToolbar];
 
 @NgModule({
-  declarations: [IconComponent, MoneyPipe, QtyPipe, DateMxPipe, InputFormComponent, PhotoPickerComponent, ApiImageDirective, UserAvatarComponent, SearchSelectComponent, StreetMapComponent, NetworkButtonComponent, LinePrefsComponent, ExtrasEditorComponent],
+  declarations: [IconComponent, MoneyPipe, QtyPipe, DateMxPipe, InputFormComponent, PhotoPickerComponent, ApiImageDirective, UserAvatarComponent, SearchSelectComponent, StreetMapComponent, NetworkButtonComponent, LinePrefsComponent, ExtrasEditorComponent, SortableDirective],
   imports: [CommonModule, FormsModule, RouterModule, ...IONIC],
-  exports: [CommonModule, FormsModule, RouterModule, ...IONIC, IconComponent, MoneyPipe, QtyPipe, DateMxPipe, InputFormComponent, PhotoPickerComponent, ApiImageDirective, UserAvatarComponent, SearchSelectComponent, StreetMapComponent, NetworkButtonComponent, LinePrefsComponent, ExtrasEditorComponent],
+  exports: [CommonModule, FormsModule, RouterModule, ...IONIC, IconComponent, MoneyPipe, QtyPipe, DateMxPipe, InputFormComponent, PhotoPickerComponent, ApiImageDirective, UserAvatarComponent, SearchSelectComponent, StreetMapComponent, NetworkButtonComponent, LinePrefsComponent, ExtrasEditorComponent, SortableDirective],
 })
 export class SharedModule {}

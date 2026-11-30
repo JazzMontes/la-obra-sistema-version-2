@@ -25,7 +25,9 @@
     <!-- En curso -->
     <ng-container *ngIf="tab === 'active'">
       <div class="board" *ngIf="active.length">
-        <article class="card order" *ngFor="let o of active" [class.late]="minutes(o) >= 20 && o.delivery_status === 'pending'">
+        <!-- Tocar la tarjeta la agranda para ver mejor el pedido -->
+        <article class="card order" *ngFor="let o of active" [class.late]="minutes(o) >= 20 && o.delivery_status === 'pending'"
+                 role="button" tabindex="0" (click)="focusOn(o)" (keyup.enter)="focusOn(o)" [attr.aria-label]="'Ver pedido ' + o.id + ' en grande'">
           <div class="order-head">
             <div>
               <div class="order-id">#{{ o.id }}<span *ngIf="o.customer_name"> · {{ o.customer_name }}</span>
@@ -52,7 +54,7 @@
           </ul>
           <div class="order-foot">
             <strong class="num">{{ o.total | money }}</strong>
-            <div class="row">
+            <div class="row" (click)="$event.stopPropagation()" (keyup.enter)="$event.stopPropagation()">
               <button class="btn btn-sm btn-ghost btn-icon" type="button" *ngIf="canEdit(o)" (click)="openEdit(o)" [disabled]="busy.has(o.id)" aria-label="Editar pedido" title="Editar pedido">
                 <app-icon name="edit"></app-icon>
               </button>
@@ -297,71 +299,103 @@
           <span class="num strike">{{ e.total | money }}</span>
         </div>
 
-        <!-- Cobro -->
-        <div class="field">
-          <label>Cobro</label>
+        <!-- Cobro: si ya había pagado, solo se cuadra la diferencia -->
+        <div class="field" *ngIf="editWasPaid">
+          <label>¿Ya te había pagado?</label>
           <div class="segmented block">
-            <button type="button" [class.active]="editPaid" (click)="editPaid = true; editRefundDone = false">Ya pagó</button>
-            <button type="button" [class.active]="!editPaid" (click)="editPaid = false; editRefundDone = false">Por cobrar</button>
+            <button type="button" [class.active]="editPaid" (click)="setEditPaid(true)">Sí, ya me pagó</button>
+            <button type="button" [class.active]="!editPaid" (click)="setEditPaid(false)">No, aún no me paga</button>
           </div>
         </div>
-        <div class="methods" *ngIf="editPaid">
-          <button type="button" *ngFor="let m of editMethods" [class.active]="editMethodId === m.id" (click)="editMethodId = m.id; editRefundDone = false; editDiffDone = false">{{ m.name }}</button>
+        <div class="field" *ngIf="!editWasPaid">
+          <label>¿Ya te pagó?</label>
+          <div class="segmented block">
+            <button type="button" [class.active]="!editPaid" (click)="setEditPaid(false)">Por cobrar</button>
+            <button type="button" [class.active]="editPaid" (click)="setEditPaid(true)">Ya pagó</button>
+          </div>
         </div>
 
-        <!-- Cuadre: qué hacer con la diferencia -->
         <div class="settle" *ngIf="editPaid || editWasPaid">
-          <div class="settle-row muted" *ngIf="editWasPaid">
-            <span>Ya te había pagado ({{ e.payment_method }})</span>
-            <span class="num">{{ editOldTotal | money }}</span>
-          </div>
-          <div class="settle-row muted" *ngIf="editPaid">
-            <span>Nuevo total</span>
-            <span class="num">{{ editTotal | money }}</span>
-          </div>
-
-          <!-- Mismo método y no cambió el total -->
-          <div class="settle-big ok" *ngIf="editSameMethod && editDiff === 0">
-            <app-icon name="check"></app-icon><span>El cobro queda igual, no hay diferencia.</span>
-          </div>
-
-          <!-- Hay que regresar -->
-          <ng-container *ngIf="editRefund > 0">
-            <div class="settle-big refund">
-              <span>Regresa al cliente{{ editSameMethod ? '' : ' (' + e.payment_method + ')' }}</span>
-              <strong class="num">{{ editRefund | money }}</strong>
+          <!-- Ya había pagado -->
+          <ng-container *ngIf="editWasPaid && editPaid">
+            <div class="settle-row muted">
+              <span>Ya te había pagado ({{ paidWith(e) }})</span>
+              <span class="num">{{ editOldTotal | money }}</span>
             </div>
-            <label class="check">
-              <input type="checkbox" [(ngModel)]="editRefundDone" />
-              <span>Ya le regresé {{ editRefund | money }}</span>
-            </label>
+            <div class="settle-row muted">
+              <span>Nuevo total</span>
+              <span class="num">{{ editTotal | money }}</span>
+            </div>
+
+            <div class="settle-big ok" *ngIf="editDiff === 0">
+              <app-icon name="check"></app-icon><span>El cobro queda igual, no hay diferencia.</span>
+            </div>
+
+            <!-- Subió: solo se cobra lo que falta -->
+            <ng-container *ngIf="editDiff > 0">
+              <div class="settle-big charge">
+                <span>Falta que te pague</span>
+                <strong class="num">{{ editDiff | money }}</strong>
+              </div>
+              <label class="small strong">¿Cómo te paga la diferencia?</label>
+              <div class="methods">
+                <button type="button" *ngFor="let m of editMethods" [class.active]="editMethodId === m.id" (click)="pickEditMethod(m.id)">{{ m.name }}</button>
+              </div>
+            </ng-container>
+
+            <!-- Bajó: solo se regresa la diferencia -->
+            <ng-container *ngIf="editDiff < 0">
+              <div class="settle-big refund">
+                <span>La cuenta bajó: regresa al cliente</span>
+                <strong class="num">{{ editRefund | money }}</strong>
+              </div>
+              <label class="small strong">¿Cómo se lo regresas?</label>
+              <div class="methods">
+                <button type="button" *ngFor="let m of editMethods" [class.active]="editMethodId === m.id" (click)="pickEditMethod(m.id)">{{ m.name }}</button>
+              </div>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="editRefundDone" />
+                <span>Ya le regresé {{ editRefund | money }} ({{ editMethodName }})</span>
+              </label>
+            </ng-container>
           </ng-container>
 
-          <!-- Hay que cobrar -->
-          <ng-container *ngIf="editToCharge > 0">
+          <!-- Había quedado como pagado pero no ha pagado -->
+          <div class="settle-big ok" *ngIf="editWasPaid && !editPaid">
+            <app-icon name="clock"></app-icon><span>Se quita el cobro de {{ editOldTotal | money }} y el pedido queda por cobrar ({{ editTotal | money }}).</span>
+          </div>
+
+          <!-- Antes por cobrar y ya pagó: el total completo -->
+          <ng-container *ngIf="!editWasPaid && editPaid">
+            <div class="methods">
+              <button type="button" *ngFor="let m of editMethods" [class.active]="editMethodId === m.id" (click)="pickEditMethod(m.id)">{{ m.name }}</button>
+            </div>
             <div class="settle-big charge">
-              <span>{{ editSameMethod ? 'Falta cobrar' : 'Cobra' }}{{ editMethodName ? ' (' + editMethodName + ')' : '' }}</span>
+              <span>Cobra{{ editMethodName ? ' (' + editMethodName + ')' : '' }}</span>
               <strong class="num">{{ editToCharge | money }}</strong>
             </div>
+          </ng-container>
+
+          <!-- Cuánto entregó (efectivo) o confirmación (tarjeta / transferencia) -->
+          <ng-container *ngIf="editToCharge > 0">
             <div class="field" *ngIf="editIsCash">
-              <label for="e-cash">¿Con cuánto te pagó{{ editSameMethod ? ' la diferencia' : '' }}?</label>
+              <label for="e-cash">¿Con cuánto te pagó{{ editWasPaid ? ' la diferencia' : '' }}?</label>
               <div class="bills">
                 <button type="button" [class.active]="editReceived === editToCharge" (click)="setEditReceived(editToCharge)">Exacto</button>
                 <button type="button" *ngFor="let bill of editBills" [class.active]="editReceived === bill" (click)="setEditReceived(bill)">{{ bill | money }}</button>
               </div>
               <div class="input-group">
                 <span class="addon">$</span>
-                <input *ngIf="editSameMethod" id="e-cash" class="input" type="number" inputmode="decimal" min="0" step="any" [(ngModel)]="editDiffCash" placeholder="Otra cantidad" />
-                <input *ngIf="!editSameMethod" id="e-cash" class="input" type="number" inputmode="decimal" min="0" step="any" [(ngModel)]="editCash" placeholder="Otra cantidad" />
+                <input id="e-cash" class="input" type="number" inputmode="decimal" min="0" step="any" [ngModel]="editReceived" (ngModelChange)="setEditReceived($event)" placeholder="Otra cantidad" />
               </div>
               <div class="settle-big" *ngIf="editChange !== null" [class.refund]="editChange > 0" [class.ok]="editChange === 0" [class.bad]="editChange < 0">
                 <span>{{ editChange < 0 ? 'No alcanza, faltan' : editChange === 0 ? 'Pago exacto' : 'Su cambio' }}</span>
                 <strong class="num" *ngIf="editChange !== 0">{{ (editChange < 0 ? -editChange : editChange) | money }}</strong>
               </div>
             </div>
-            <label class="check" *ngIf="!editIsCash && editSameMethod">
+            <label class="check" *ngIf="!editIsCash && editWasPaid">
               <input type="checkbox" [(ngModel)]="editDiffDone" />
-              <span>Ya cobré la diferencia de {{ editToCharge | money }}</span>
+              <span>Ya me pagó la diferencia de {{ editToCharge | money }} ({{ editMethodName }})</span>
             </label>
           </ng-container>
         </div>
@@ -376,6 +410,52 @@
       <div class="modal-foot">
         <button class="btn" type="button" (click)="editing = null">Cancelar</button>
         <button class="btn btn-primary" type="button" (click)="saveEdit()" [disabled]="savingEdit">{{ savingEdit ? 'Guardando…' : 'Guardar cambios' }}</button>
+      </div>
+    </div>
+  </ng-template>
+</ion-modal>
+
+<!-- Pedido en grande (al tocar una tarjeta de "En curso") -->
+<ion-modal class="sheet sheet-wide focus-sheet" [isOpen]="!!focused" (didDismiss)="focusedId = null">
+  <ng-template>
+    <div class="modal-shell" *ngIf="focused as o">
+      <div class="modal-head">
+        <div class="grow">
+          <h2 class="focus-title">#{{ o.id }}<span *ngIf="o.customer_name"> · {{ o.customer_name }}</span></h2>
+          <div class="focus-meta">
+            <span [class]="'badge ' + status(o).cls">{{ status(o).label }}</span>
+            <span class="muted"><app-icon name="clock"></app-icon> {{ elapsed(o) }}</span>
+            <span class="badge badge-brand" *ngIf="o.edit_count">Editado</span>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-icon" type="button" (click)="focusedId = null" aria-label="Cerrar"><app-icon name="close"></app-icon></button>
+      </div>
+      <div class="modal-body">
+        <ul class="focus-items">
+          <li *ngFor="let i of o.items">
+            <div class="focus-line">
+              <strong class="focus-qty num">{{ i.quantity }}×</strong>
+              <span class="grow">{{ i.name }}</span>
+            </div>
+            <div class="focus-notes" *ngIf="i.notes?.length || i.sauces?.length">
+              <span class="item-note sauce-note" *ngFor="let g of i.sauces">{{ sauceText([g]) }}</span>
+              <span class="item-note" *ngFor="let n of i.notes">{{ n.quantity }} {{ n.note }}</span>
+            </div>
+          </li>
+          <li class="focus-extra" *ngFor="let x of o.extras">
+            <span>+ {{ x.concept }}</span><span class="num">{{ x.amount | money }}</span>
+          </li>
+        </ul>
+        <div class="focus-total">
+          <span>Total<span class="small muted" *ngIf="o.payment_status === 'paid'"> · pagado ({{ paidWith(o) }})</span>
+            <span class="small text-danger" *ngIf="o.payment_status !== 'paid'"> · por cobrar</span></span>
+          <strong class="num">{{ o.total | money }}</strong>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" *ngIf="canEdit(o)" (click)="focusedId = null; openEdit(o)" [disabled]="busy.has(o.id)"><app-icon name="edit"></app-icon>Editar</button>
+        <button class="btn" type="button" *ngIf="o.payment_status === 'pending'" (click)="focusedId = null; openPay(o)" [disabled]="busy.has(o.id)"><app-icon name="cash"></app-icon>Cobrar</button>
+        <button class="btn btn-dark" type="button" *ngIf="o.delivery_status === 'pending'" (click)="deliver(o)" [disabled]="busy.has(o.id)"><app-icon name="check"></app-icon>Entregar</button>
       </div>
     </div>
   </ng-template>
