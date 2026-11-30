@@ -41,9 +41,13 @@
           <ul class="items">
             <li *ngFor="let i of o.items">
               <strong>{{ i.quantity }}×</strong> {{ i.name }}
-              <span class="item-notes" *ngIf="i.notes?.length">
+              <span class="item-notes" *ngIf="i.notes?.length || i.sauces?.length">
+                <span class="item-note sauce-note" *ngIf="i.sauces?.length">{{ sauceText(i.sauces) }}</span>
                 <span class="item-note" *ngFor="let n of i.notes">{{ n.quantity }} {{ n.note }}</span>
               </span>
+            </li>
+            <li class="extra-item" *ngFor="let x of o.extras">
+              <app-icon name="plus"></app-icon>{{ x.concept }} <span class="num muted">{{ x.amount | money }}</span>
             </li>
           </ul>
           <div class="order-foot">
@@ -160,11 +164,19 @@
           <div class="grow">
             <div class="title">{{ i.quantity }}× {{ i.name }}</div>
             <div class="sub">{{ i.unit_price | money }} c/u</div>
-            <div class="item-notes" *ngIf="i.notes?.length">
+            <div class="item-notes" *ngIf="i.notes?.length || i.sauces?.length">
+              <span class="item-note sauce-note" *ngIf="i.sauces?.length">{{ sauceText(i.sauces) }}</span>
               <span class="item-note" *ngFor="let n of i.notes">{{ n.quantity }} {{ n.note }}</span>
             </div>
           </div>
           <div class="end num strong">{{ i.subtotal | money }}</div>
+        </div>
+        <div class="list-row" *ngFor="let x of d.extras">
+          <div class="grow">
+            <div class="title">{{ x.concept }}</div>
+            <div class="sub">Cargo extra</div>
+          </div>
+          <div class="end num strong">{{ x.amount | money }}</div>
         </div>
         <div class="row-between total-line">
           <span>Total{{ d.payment_method ? ' · ' + d.payment_method : '' }}</span>
@@ -246,9 +258,6 @@
             <div class="grow">
               <div class="ename">{{ l.name }} <span class="badge badge-info" *ngIf="l.isNew">Nuevo</span></div>
               <div class="small muted num">{{ l.price | money }} c/u</div>
-              <div class="item-notes" *ngIf="l.notes?.length">
-                <span class="item-note" *ngFor="let n of l.notes">{{ n.quantity }} {{ n.note }}</span>
-              </div>
             </div>
             <div class="stepper">
               <button type="button" (click)="changeEditQty(l, -1)" [attr.aria-label]="l.quantity === 1 ? 'Quitar' : 'Menos'">
@@ -258,6 +267,8 @@
               <button type="button" (click)="changeEditQty(l, 1)" aria-label="Más"><app-icon name="plus"></app-icon></button>
             </div>
             <div class="esub num">{{ l.quantity * l.price | money }}</div>
+            <!-- Salsa y preferencias de cada producto (tocar una preferencia la quita o la vuelve a poner) -->
+            <app-line-prefs class="eprefs" [line]="l" [name]="l.name"></app-line-prefs>
           </div>
           <div class="empty small" *ngIf="!editLines.length">
             <p>Sin productos. Agrega al menos uno o cancela el pedido.</p>
@@ -269,6 +280,14 @@
           <span class="small muted">Los productos que ya estaban conservan su precio; los nuevos entran con el precio actual.</span>
         </div>
 
+        <div class="field">
+          <label>Cargos extra de la cuenta</label>
+          <app-extras-editor [extras]="editExtras"></app-extras-editor>
+        </div>
+
+        <div class="row-between small muted" *ngIf="editExtras.length">
+          <span>Productos {{ editSubtotal | money }} + cargos extra {{ editExtrasAmount | money }}</span>
+        </div>
         <div class="row-between total-line">
           <span>Nuevo total</span>
           <strong class="num">{{ editTotal | money }}</strong>

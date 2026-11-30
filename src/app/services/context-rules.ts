@@ -196,12 +196,7 @@ export function clasificarHorario(fecha: Date, horario = HORARIO_LABORAL): Horar
     return h * 60 + m;
   };
   const ahora = fecha.getHours() * 60 + fecha.getMinutes();
-  const ini = min(horario.inicio);
-  const fin = min(horario.fin);
-  // Corrección (auditoría): un horario que cruza la medianoche (ej. 18:00–02:00, típico de un
-  // puesto de comida nocturno) siempre salía "fuera". Ahora se maneja ese caso.
-  if (fin <= ini) return ahora >= ini || ahora < fin ? 'laboral' : 'fuera';
-  return ahora >= ini && ahora < fin ? 'laboral' : 'fuera';
+  return ahora >= min(horario.inicio) && ahora < min(horario.fin) ? 'laboral' : 'fuera';
 }
 
 // Textos para mostrar las variables en pantalla

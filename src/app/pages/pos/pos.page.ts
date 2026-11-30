@@ -8,15 +8,14 @@ import { Auth } from '../../services/auth';
 import { CashFund, CashFundService } from '../../services/cash-fund';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
+import { PrefNote, SauceCount, activeNotes, lineSauces, missingSauce, trimLine } from '../../shared/line-prefs.component';
+import { ExtraCharge, extrasTotal } from '../../shared/extras-editor.component';
 
-// notes: preferencias por pieza, ej. [{ quantity: 1, note: 'sin tomate' }] (la suma nunca pasa de quantity)
-interface LineNote { quantity: number; note: string; }
-interface CartLine { product: any; quantity: number; notes: LineNote[]; }
+// notes: preferencias escritas por pieza, ej. [{ quantity: 1, note: 'sin cebolla' }] (la suma nunca pasa de quantity)
+// sauces: salsa por pieza en los productos que la llevan, ej. [{ sauce: 'bbq', quantity: 2 }]
+interface CartLine { product: any; quantity: number; notes: PrefNote[]; sauces: SauceCount[]; usesSauce: boolean; }
 
-// Preferencias que se ofrecen con un toque; se suman las que el equipo escribe seguido
-const BASE_NOTES = ['Sin tomate', 'Sin cebolla', 'Sin chile', 'Sin mayonesa', 'Sin lechuga', 'Sin queso', 'Extra queso', 'Bien dorado'];
 const RECENT_KEY = 'la_obra_pos_recent';
-const NOTES_KEY = 'la_obra_pos_notes';
 
 function readList(key: string): any[] {
   try {
@@ -58,11 +57,8 @@ export class PosPage {
 
   cart: CartLine[] = [];
   // Ya no se elige "comer aquí / para llevar": todo se entrega en el local
-  // Preferencias: línea que se está editando
-  editing: CartLine | null = null;
-  noteText = '';
-  noteQty = 1;
-  private customNotes: string[] = readList(NOTES_KEY).filter(x => typeof x === 'string');
+  // Cargos extra de la cuenta (envío, desechables…): no son de un producto
+  extras: ExtraCharge[] = [];
   customer = '';
   cartOpen = false;   // ticket en teléfono
 
@@ -180,63 +176,11 @@ export class PosPage {
     writeList(RECENT_KEY, list);
   }
 
-  // ---------- Preferencias por pieza ----------
+  // ---------- Salsa de los productos que la llevan ----------
 
-  // Piezas de la línea que aún no tienen preferencia
-  free(l: CartLine): number {
-    return Math.max(0, l.quantity - l.notes.reduce((s, n) => s + n.quantity, 0));
-  }
-
-  get suggestions(): string[] {
-    return this.memo.get('suggestions', [this.customNotes], () => {
-      const seen = new Set<string>();
-      return [...this.customNotes, ...BASE_NOTES].filter(x => {
-        const k = x.toLowerCase();
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      }).slice(0, 10);
-    });
-  }
-
-  openNote(l: CartLine) {
-    this.editing = l;
-    this.noteText = '';
-    this.noteQty = 1;
-  }
-
-  saveNote(l: CartLine) {
-    const text = this.noteText.trim().replace(/\s+/g, ' ').slice(0, 120);
-    if (!text) return;
-    const qty = Math.max(1, Math.min(this.noteQty, this.free(l)));
-    if (!qty || this.free(l) <= 0) return;
-    const same = l.notes.find(n => n.note.toLowerCase() === text.toLowerCase());
-    if (same) same.quantity += qty;
-    else l.notes.push({ quantity: qty, note: text });
-    if (!BASE_NOTES.some(b => b.toLowerCase() === text.toLowerCase())) {
-      this.customNotes = [text, ...this.customNotes.filter(x => x.toLowerCase() !== text.toLowerCase())].slice(0, 8);
-      writeList(NOTES_KEY, this.customNotes);
-    }
-    this.editing = null;
-  }
-
-  stepNote(l: CartLine, delta: number) {
-    this.noteQty = Math.max(1, Math.min(this.free(l), this.noteQty + delta));
-  }
-
-  removeNote(l: CartLine, i: number) {
-    l.notes.splice(i, 1);
-  }
-
-  // Si bajan las piezas, se quitan preferencias desde la última
-  private trimNotes(l: CartLine) {
-    let extra = l.notes.reduce((s, n) => s + n.quantity, 0) - l.quantity;
-    for (let i = l.notes.length - 1; i >= 0 && extra > 0; i--) {
-      const take = Math.min(extra, l.notes[i].quantity);
-      l.notes[i].quantity -= take;
-      extra -= take;
-      if (l.notes[i].quantity <= 0) l.notes.splice(i, 1);
-    }
+  // Líneas a las que les falta elegir la salsa de alguna pieza
+  get missingSauces(): { name: string; count: number }[] {
+    return this.cart.filter(l => missingSauce(l) > 0).map(l => ({ name: l.product.name, count: missingSauce(l) }));
   }
 
   imageUrl(p: any): string | null {
@@ -271,31 +215,40 @@ export class PosPage {
     }
     const line = this.cart.find(l => l.product.id === p.id);
     if (line) line.quantity++;
-    else this.cart.push({ product: p, quantity: 1, notes: [] });
+    else this.cart.push({ product: p, quantity: 1, notes: [], sauces: [], usesSauce: !!p.uses_sauce });
   }
 
   change(line: CartLine, delta: number) {
     line.quantity = Math.max(0, line.quantity + delta);
     if (line.quantity <= 0) {
       this.cart = this.cart.filter(l => l !== line);
-      if (this.editing === line) this.editing = null;
     } else {
-      this.trimNotes(line);
+      trimLine(line);
     }
   }
 
   clear() {
     this.cart = [];
+    this.extras = [];
     this.customer = '';
-    this.editing = null;
   }
 
   get count(): number {
     return this.cart.reduce((s, l) => s + l.quantity, 0);
   }
 
-  get total(): number {
+  // Solo productos
+  get subtotal(): number {
     return Math.round(this.cart.reduce((s, l) => s + l.quantity * Number(l.product.price), 0) * 100) / 100;
+  }
+
+  get extrasAmount(): number {
+    return extrasTotal(this.extras);
+  }
+
+  // Productos + cargos extra
+  get total(): number {
+    return Math.round((this.subtotal + this.extrasAmount) * 100) / 100;
   }
 
   // ---------- Cobro ----------
@@ -335,6 +288,13 @@ export class PosPage {
   openPay() {
     if (!this.cart.length) return;
     if (this.needFund()) return;
+    const miss = this.missingSauces;
+    if (miss.length) {
+      this.ui.error('Falta elegir la salsa: ' + miss.map(m => m.name + (m.count > 1 ? ` (${m.count})` : '')).join(', '));
+      // En teléfono se abre el pedido para elegirla (en tableta y computadora ya está a la vista)
+      if (!window.matchMedia('(min-width: 900px)').matches) this.cartOpen = true;
+      return;
+    }
     this.cartOpen = false;
     this.payLater = false;
     this.methodId = this.methods.find(m => m.name.trim().toLowerCase() === 'efectivo')?.id ?? this.methods[0]?.id ?? null;
@@ -356,8 +316,10 @@ export class PosPage {
         items: this.cart.map(l => ({
           product_id: l.product.id,
           quantity: l.quantity,
-          notes: l.notes.map(n => ({ quantity: n.quantity, note: n.note })),
+          notes: activeNotes(l),
+          sauces: lineSauces(l),
         })),
+        extras: this.extras.map(x => ({ concept: x.concept, amount: x.amount })),
         delivery_mode: 'local',
         customer_name: this.customer.trim() || null,
         deliver_now: this.deliverNow,

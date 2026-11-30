@@ -41,6 +41,7 @@
             <img *ngIf="imageUrl(p)" [apiSrc]="p.image_path" [alt]="p.name" (error)="p._imgError = true" />
             <span *ngIf="!imageUrl(p)" class="initial">{{ p.name.charAt(0) }}</span>
             <span class="qty-badge" *ngIf="qtyInCart(p) > 0">{{ qtyInCart(p) }}</span>
+            <span class="sauce-tag" *ngIf="p.uses_sauce">con salsa</span>
             <!-- Zonas: izquierda resta, derecha suma -->
             <span class="tap-zones" aria-hidden="true">
               <span class="zone minus" [class.disabled]="!qtyInCart(p)"><app-icon name="minus"></app-icon></span>
@@ -101,45 +102,29 @@
         <div class="tsub num">{{ l.quantity * l.product.price | money }}</div>
       </div>
 
-      <!-- Preferencias por pieza: "1 sin tomate" -->
-      <div class="prefs" *ngIf="l.notes.length">
-        <span class="pref-chip" *ngFor="let n of l.notes; let i = index">
-          <strong>{{ n.quantity }}</strong> {{ n.note }}
-          <button type="button" (click)="removeNote(l, i)" [attr.aria-label]="'Quitar ' + n.note">
-            <app-icon name="close"></app-icon>
-          </button>
-        </span>
-      </div>
-      <button type="button" class="link small pref-add" *ngIf="editing !== l && free(l) > 0" (click)="openNote(l)">
-        <app-icon name="note"></app-icon>{{ l.notes.length ? 'Otra preferencia' : 'Agregar preferencia (sin…, extra…)' }}
-      </button>
-      <div class="pref-editor" *ngIf="editing === l">
-        <div class="pref-quick">
-          <button type="button" *ngFor="let sug of suggestions" [class.active]="noteText.toLowerCase() === sug.toLowerCase()" (click)="noteText = sug">{{ sug }}</button>
-        </div>
-        <input class="input" [(ngModel)]="noteText" placeholder="Escribe la preferencia, ej. sin tomate" maxlength="120" (keyup.enter)="saveNote(l)" />
-        <div class="pref-actions">
-          <div class="pref-qty" *ngIf="free(l) > 1">
-            <span class="small muted">¿Para cuántas?</span>
-            <div class="stepper">
-              <button type="button" (click)="stepNote(l, -1)" aria-label="Menos"><app-icon name="minus"></app-icon></button>
-              <span class="num">{{ noteQty }}</span>
-              <button type="button" (click)="stepNote(l, 1)" aria-label="Más"><app-icon name="plus"></app-icon></button>
-            </div>
-            <span class="small muted">de {{ free(l) }}</span>
-          </div>
-          <span class="grow"></span>
-          <button class="btn btn-sm btn-ghost" type="button" (click)="editing = null">Cancelar</button>
-          <button class="btn btn-sm btn-primary" type="button" (click)="saveNote(l)" [disabled]="!noteText.trim()">Agregar</button>
-        </div>
-      </div>
+      <!-- Salsa (si la lleva) y preferencias escritas: tocar una preferencia la quita o la vuelve a poner -->
+      <app-line-prefs class="line-prefs" [line]="l" [name]="l.product.name"></app-line-prefs>
     </div>
     <div class="empty small" *ngIf="!cart.length">
       <app-icon name="pos"></app-icon>
       <p>Toca un producto para agregarlo.</p>
     </div>
   </div>
+  <!-- Cargos extra de la cuenta (no son de un producto) -->
+  <div class="ticket-extras" *ngIf="cart.length">
+    <app-extras-editor [extras]="extras"></app-extras-editor>
+  </div>
   <div class="ticket-foot">
+    <ng-container *ngIf="extras.length">
+      <div class="row-between small muted sub-line">
+        <span>Productos</span>
+        <span class="num">{{ subtotal | money }}</span>
+      </div>
+      <div class="row-between small muted sub-line">
+        <span>Cargos extra</span>
+        <span class="num">{{ extrasAmount | money }}</span>
+      </div>
+    </ng-container>
     <div class="row-between total">
       <span>Total</span>
       <strong class="num">{{ total | money }}</strong>

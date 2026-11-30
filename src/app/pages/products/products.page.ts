@@ -11,6 +11,7 @@ import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
 import { SearchOption } from '../../shared/search-select.component';
 import { UnitOption, toBase, unitOptions } from '../../shared/units';
+import { SAUCES, SauceKey } from '../../shared/line-prefs.component';
 
 interface RecipeLine {
   ref: string | null;   // 'i:12' insumo, 'p:3' preparación
@@ -19,6 +20,8 @@ interface RecipeLine {
   // Ya no se elige en pantalla: lo nuevo es 'always'; lo guardado antes se conserva
   delivery_mode: 'always' | 'local' | 'takeaway';
   is_estimated: boolean;
+  // Solo en productos con salsa a elegir: null = va con cualquier salsa; 'bbq' = solo cuando es BBQ, etc.
+  sauce: SauceKey | null;
 }
 
 @Component({
@@ -58,6 +61,9 @@ export class ProductsPage implements OnInit, OnDestroy {
   newPhoto: string | null | undefined = undefined;
   recipe: RecipeLine[] = [];
   recipeLoaded = false;
+  // El producto lleva salsa a elegir (Macizas, Hotdog 3/4, Inge, Boneless…): la receta cambia según la salsa
+  usesSauce = false;
+  readonly sauces = SAUCES;
   saving = false;
   formError = '';
 
@@ -191,6 +197,26 @@ export class ProductsPage implements OnInit, OnDestroy {
     return t === 'resale' ? 'Reventa' : 'Preparado';
   }
 
+  // Reventa: lo que se queda en la caja por cada venta después de reponer lo que costó (precio − costo)
+  resaleDiff(p: any): number | null {
+    const c = this.cost(p);
+    if (!c || !c.complete || c.standard_cost === null || c.standard_cost === undefined) return null;
+    return Math.round((Number(p.price) - Number(c.standard_cost)) * 100) / 100;
+  }
+
+  // En el editor: costo de la receta abierta (o el del servidor si la receta aún no carga)
+  get editorCost(): number | null {
+    if (this.recipeLoaded && this.recipe.some(c => c.ref)) return this.recipeCost('local');
+    const c = this.editingId ? this.costs.get(this.editingId) : null;
+    return c?.complete ? Number(c.standard_cost) : null;
+  }
+
+  get editorDiff(): number | null {
+    const cost = this.editorCost;
+    const price = Number(this.form.price);
+    return cost === null || !(price >= 0) ? null : Math.round((price - cost) * 100) / 100;
+  }
+
   // ---------- Editor ----------
 
   openNew() {
@@ -200,6 +226,7 @@ export class ProductsPage implements OnInit, OnDestroy {
     this.newPhoto = undefined;
     this.recipe = [];
     this.recipeLoaded = true;
+    this.usesSauce = false;
     this.tab = 'data';
     this.formError = '';
     this.open = true;
@@ -220,6 +247,7 @@ export class ProductsPage implements OnInit, OnDestroy {
     this.newPhoto = undefined;
     this.recipe = [];
     this.recipeLoaded = false;
+    this.usesSauce = !!p.uses_sauce;
     this.tab = 'data';
     this.formError = '';
     this.open = true;
@@ -228,13 +256,16 @@ export class ProductsPage implements OnInit, OnDestroy {
 
   async loadRecipe(id: number) {
     try {
-      const rows = (await this.api.get('products/components.php', { product_id: id })).components;
+      const r0 = await this.api.get('products/components.php', { product_id: id });
+      const rows = r0.components;
+      if (r0.uses_sauce !== undefined) this.usesSauce = !!r0.uses_sauce;
       this.recipe = rows.map((r: any) => ({
         ref: r.input_id !== null ? `i:${r.input_id}` : `p:${r.preparation_id}`,
         quantity: r.unit_id ? Number(r.unit_quantity) : Number(r.quantity),
         unit_id: r.unit_id ? Number(r.unit_id) : null,
         delivery_mode: r.delivery_mode,
         is_estimated: !!Number(r.is_estimated),
+        sauce: r.sauce ?? null,
       }));
       this.recipeLoaded = true;
     } catch (e) {
@@ -389,7 +420,7 @@ export class ProductsPage implements OnInit, OnDestroy {
   // ---------- Receta ----------
 
   addComponent() {
-    this.recipe.push({ ref: null, quantity: 1, unit_id: null, delivery_mode: 'always', is_estimated: false });
+    this.recipe.push({ ref: null, quantity: 1, unit_id: null, delivery_mode: 'always', is_estimated: false, sauce: null });
   }
 
   removeComponent(i: number) {
@@ -448,8 +479,10 @@ export class ProductsPage implements OnInit, OnDestroy {
     return unit === null || unit === undefined ? null : Number(unit) * qty;
   }
 
-  recipeCost(mode: 'local' | 'takeaway'): number | null {
-    const parts = this.recipe.filter(c => c.ref && (c.delivery_mode === 'always' || c.delivery_mode === mode));
+  // sauce: con qué salsa (solo productos con salsa). Sin indicarla, los ingredientes de una salsa en particular no cuentan.
+  recipeCost(mode: 'local' | 'takeaway', sauce: SauceKey | null = null): number | null {
+    const parts = this.recipe.filter(c => c.ref && (c.delivery_mode === 'always' || c.delivery_mode === mode)
+      && (!this.usesSauce || !c.sauce || c.sauce === sauce));
     if (!parts.length) return null;
     let sum = 0;
     for (const c of parts) {
@@ -469,11 +502,17 @@ export class ProductsPage implements OnInit, OnDestroy {
     return this.recipe.some(c => c.delivery_mode !== 'always');
   }
 
+  // Costo con cada salsa (BBQ, Búfalo, Mango habanero, Sin salsa)
+  get sauceCosts(): { key: SauceKey; name: string; cost: number | null }[] {
+    return this.memo.get('sauceCosts', [this.recipe, this.usesSauce, this.inputs, this.preparations, JSON.stringify(this.recipe)], () =>
+      this.sauces.map(s => ({ key: s.key, name: s.name, cost: this.recipeCost('local', s.key) })));
+  }
+
   async saveRecipe() {
     if (this.saving || !this.editingId || this.editingId < 0) return;
     this.formError = '';
     const items = this.recipe.filter(c => c.ref);
-    const refs = items.map(c => c.ref + c.delivery_mode);
+    const refs = items.map(c => c.ref + c.delivery_mode + (this.usesSauce ? c.sauce ?? '' : ''));
     if (new Set(refs).size !== refs.length) return void (this.formError = 'Hay un componente repetido');
     if (items.some(c => !(Number(c.quantity) > 0))) return void (this.formError = 'Indica la cantidad de cada componente');
     const components = items.map(c => {
@@ -485,11 +524,12 @@ export class ProductsPage implements OnInit, OnDestroy {
         unit_id: r.kind === 'i' ? c.unit_id || null : null,
         is_estimated: c.is_estimated,
         delivery_mode: c.delivery_mode,
+        sauce: this.usesSauce ? c.sauce : null,
       };
     });
     this.saving = true;
     try {
-      await this.api.put('products/save-components.php', { product_id: this.editingId, components });
+      await this.api.put('products/save-components.php', { product_id: this.editingId, uses_sauce: this.usesSauce, components });
       this.ui.success('Receta guardada; el costo se actualizó');
       this.open = false;
       await this.load();

@@ -47,7 +47,23 @@
             <span class="num">{{ m.amount | money }}</span>
           </div>
           <div class="cut-line total"><span>Total vendido</span><strong class="num">{{ totalSales | money }}</strong></div>
+          <div class="cut-line sub" *ngIf="extrasTotal"><span>Incluye cargos extra (envío, desechables…)</span><span class="num">{{ extrasTotal | money }}</span></div>
           <p class="small muted note">Tarjeta y transferencia no están en la caja: se revisan contra la terminal y el banco.</p>
+        </div>
+      </section>
+
+      <!-- Reventa: de lo que entró, cuánto es diferencia y cuánto repone la compra -->
+      <section class="card" *ngIf="resale && resale.sold > 0">
+        <div class="card-head"><h3>Productos de reventa</h3><span class="small muted">{{ resale.items.length }} producto(s)</span></div>
+        <div class="card-pad">
+          <div class="cut-line" *ngFor="let r of resale.items">
+            <span>{{ r.quantity }}× {{ r.name }}</span>
+            <span class="num">{{ r.sold | money }}<span class="muted small" *ngIf="r.difference !== null"> · +{{ r.difference | money }}</span></span>
+          </div>
+          <div class="cut-line total"><span>Entró por reventa</span><strong class="num">{{ resale.sold | money }}</strong></div>
+          <div class="cut-line"><span>− Repone lo que costaron</span><span class="num">−{{ resale.cost | money }}</span></div>
+          <div class="cut-line total resale-diff"><span>Diferencia (lo que sí es ganancia)</span><strong class="num">{{ resale.difference | money }}</strong></div>
+          <p class="small muted note" *ngIf="resale.missing_cost">A algún producto le falta su costo (receta o compra del insumo); la diferencia puede ser menor.</p>
         </div>
       </section>
 

@@ -4,12 +4,17 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
-import { parseServerDate, roundMoney, todayIso } from '../../shared/format.pipes';
+import { parseServerDate, todayIso } from '../../shared/format.pipes';
 import { RenderService, autoRefresh } from '../../services/render';
 import { SearchOption } from '../../shared/search-select.component';
+import { PrefNote, SauceCount, activeNotes, lineSauces, missingSauce, sauceName, trimLine } from '../../shared/line-prefs.component';
+import { ExtraCharge, extrasTotal } from '../../shared/extras-editor.component';
 
-// Línea del pedido mientras se edita
-interface EditLine { product_id: number; name: string; price: number; quantity: number; isNew: boolean; notes?: { quantity: number; note: string }[]; }
+// Línea del pedido mientras se edita (preferencias escritas y salsa por pieza)
+interface EditLine {
+  product_id: number; name: string; price: number; quantity: number; isNew: boolean;
+  notes: PrefNote[]; sauces: SauceCount[]; usesSauce: boolean;
+}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.Default,
@@ -45,6 +50,7 @@ export class OrdersPage {
   // Edición de un pedido que aún no se entrega (productos, modalidad, cliente y cobro)
   editing: any = null;
   editLines: EditLine[] = [];
+  editExtras: ExtraCharge[] = [];   // cargos extra de la cuenta
   editMode: 'local' | 'takeaway' = 'local';
   editCustomer = '';
   editPaid = false;
@@ -134,11 +140,8 @@ export class OrdersPage {
     return { label: 'Completado', cls: 'badge-success' };
   }
 
-  // Corrección (auditoría): la suma de decimales acumulaba error (0.1 + 0.2 = 0.30000000000000004)
   get historyTotal(): number {
-    return roundMoney(
-      this.history.filter(s => s.order_status === 'confirmed' && s.payment_status === 'paid').reduce((s, o) => s + Number(o.total), 0)
-    );
+    return this.history.filter(s => s.order_status === 'confirmed' && s.payment_status === 'paid').reduce((s, o) => s + Number(o.total), 0);
   }
 
   // ---------- Acciones ----------
@@ -229,8 +232,11 @@ export class OrdersPage {
     this.editing = o;
     this.editLines = (o.items ?? []).map((i: any) => ({
       product_id: i.product_id, name: i.name, price: Number(i.unit_price), quantity: Number(i.quantity), isNew: false,
-      notes: Array.isArray(i.notes) ? i.notes : [],
+      notes: (Array.isArray(i.notes) ? i.notes : []).map((n: any) => ({ quantity: Number(n.quantity), note: String(n.note) })),
+      sauces: (Array.isArray(i.sauces) ? i.sauces : []).map((x: any) => ({ sauce: x.sauce, quantity: Number(x.quantity) })),
+      usesSauce: !!i.uses_sauce,
     }));
+    this.editExtras = (Array.isArray(o.extras) ? o.extras : []).map((x: any) => ({ concept: String(x.concept), amount: Number(x.amount) }));
     this.editMode = o.delivery_mode === 'takeaway' ? 'takeaway' : 'local';
     this.editCustomer = o.customer_name ?? '';
     this.editPaid = o.payment_status === 'paid';
@@ -269,7 +275,9 @@ export class OrdersPage {
       this.refreshAddOptions();
       return;
     }
-    this.editLines = [...this.editLines, { product_id: p.id, name: p.name, price: Number(p.price), quantity: 1, isNew: true }];
+    this.editLines = [...this.editLines, {
+      product_id: p.id, name: p.name, price: Number(p.price), quantity: 1, isNew: true, notes: [], sauces: [], usesSauce: !!p.uses_sauce,
+    }];
     this.editError = '';
     this.refreshAddOptions();
   }
@@ -279,21 +287,32 @@ export class OrdersPage {
     if (l.quantity <= 0) {
       this.editLines = this.editLines.filter(x => x !== l);
       this.refreshAddOptions();
-    } else if (l.notes?.length) {
-      // Igual que el servidor: si bajan las piezas, se quitan preferencias desde la última
-      let extra = l.notes.reduce((t, n) => t + n.quantity, 0) - l.quantity;
-      const notes = l.notes.map(n => ({ ...n }));
-      for (let i = notes.length - 1; i >= 0 && extra > 0; i--) {
-        const take = Math.min(extra, notes[i].quantity);
-        notes[i].quantity -= take;
-        extra -= take;
-      }
-      l.notes = notes.filter(n => n.quantity > 0);
+    } else {
+      // Igual que el servidor: si bajan las piezas, se quitan preferencias y salsas desde la última
+      trimLine(l);
     }
   }
 
-  get editTotal(): number {
+  get editSubtotal(): number {
     return Math.round(this.editLines.reduce((s, l) => s + l.quantity * l.price, 0) * 100) / 100;
+  }
+
+  get editExtrasAmount(): number {
+    return extrasTotal(this.editExtras);
+  }
+
+  // Productos + cargos extra
+  get editTotal(): number {
+    return Math.round((this.editSubtotal + this.editExtrasAmount) * 100) / 100;
+  }
+
+  // Texto de la salsa por pieza: "2 BBQ · 1 Búfalo"
+  sauceText(list: any[] | null | undefined): string {
+    return (list ?? []).map(x => `${x.quantity} ${sauceName(x.sauce)}`).join(' · ');
+  }
+
+  extrasSum(list: any[] | null | undefined): number {
+    return extrasTotal(list as ExtraCharge[]);
   }
 
   get editIsCash(): boolean {
@@ -378,6 +397,11 @@ export class OrdersPage {
       this.editError = 'El pedido debe tener al menos un producto. Si ya no lo quieren, cancélalo.';
       return;
     }
+    const miss = this.editLines.filter(l => missingSauce(l) > 0);
+    if (miss.length) {
+      this.editError = 'Falta elegir la salsa: ' + miss.map(l => l.name + (missingSauce(l) > 1 ? ` (${missingSauce(l)})` : '')).join(', ');
+      return;
+    }
     if (this.editPaid && !this.editMethodId) {
       this.editError = 'Elige el método de pago';
       return;
@@ -405,7 +429,8 @@ export class OrdersPage {
     try {
       const r = await this.api.post('orders/edit.php', {
         order_id: this.editing.id,
-        items: this.editLines.map(l => ({ product_id: l.product_id, quantity: l.quantity })),
+        items: this.editLines.map(l => ({ product_id: l.product_id, quantity: l.quantity, notes: activeNotes(l), sauces: lineSauces(l) })),
+        extras: this.editExtras.map(x => ({ concept: x.concept, amount: x.amount })),
         delivery_mode: this.editMode,
         customer_name: this.editCustomer.trim(),
         payment: this.editPaid

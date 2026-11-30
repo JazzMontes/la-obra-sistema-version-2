@@ -6,7 +6,6 @@ import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
-import { roundMoney } from '../../shared/format.pipes';
 
 type MoveType = 'in' | 'out' | 'transfer';
 
@@ -89,10 +88,10 @@ export class MoneyPage {
     return this.memo.get('reserves', [this.accounts], () => this.active.filter(a => a.is_reserve));
   }
   get mainTotal(): number {
-    return roundMoney(this.main.reduce((s, a) => s + Number(a.balance || 0), 0));
+    return this.main.reduce((s, a) => s + Number(a.balance || 0), 0);
   }
   get reservesTotal(): number {
-    return roundMoney(this.reserves.reduce((s, a) => s + Number(a.balance || 0), 0));
+    return this.reserves.reduce((s, a) => s + Number(a.balance || 0), 0);
   }
   get openDebts(): any[] {
     return this.memo.get('openDebts', [this.debts], () => this.debts.filter(d => d.status === 'open'));
@@ -101,7 +100,7 @@ export class MoneyPage {
     return this.memo.get('closedDebts', [this.debts], () => this.debts.filter(d => d.status !== 'open'));
   }
   get owedTotal(): number {
-    return roundMoney(this.openDebts.reduce((s, d) => s + Number(d.amount) - Number(d.paid), 0));
+    return this.openDebts.reduce((s, d) => s + Number(d.amount) - Number(d.paid), 0);
   }
 
   kindLabel(a: any): string {

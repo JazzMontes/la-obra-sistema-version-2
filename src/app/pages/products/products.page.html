@@ -70,9 +70,14 @@
         </div>
         <div class="info">
           <div class="name">{{ p.name }}</div>
-          <div class="small muted">{{ p.category?.name || p.category_name }} · {{ typeLabel(p.type) }}</div>
+          <div class="small muted">{{ p.category?.name || p.category_name }} · {{ typeLabel(p.type) }}<span *ngIf="p.uses_sauce"> · con salsa</span></div>
           <div class="row-between price-row">
             <strong class="num">{{ p.price | money }}</strong>
+            <!-- Reventa: cuánto se queda en la caja por cada venta -->
+            <span class="badge badge-success plain" *ngIf="p.type === 'resale' && resaleDiff(p) !== null" title="Precio − lo que cuesta. Lo demás repone la compra">
+              +{{ resaleDiff(p) | money }} de diferencia
+            </span>
+            <ng-container *ngIf="p.type !== 'resale' || resaleDiff(p) === null">
             <ng-container *ngIf="cost(p) as c">
               <span class="badge plain" *ngIf="!c.has_recipe">Sin receta</span>
               <span class="badge badge-warning plain" *ngIf="c.has_recipe && !c.complete">Faltan precios</span>
@@ -80,6 +85,7 @@
                 [class.badge-success]="c.gross_margin >= 60" [class.badge-warning]="c.gross_margin < 60 && c.gross_margin >= 35" [class.badge-danger]="c.gross_margin < 35">
                 {{ c.gross_margin | qty: 0 }}% margen
               </span>
+            </ng-container>
             </ng-container>
           </div>
         </div>
@@ -145,6 +151,20 @@
             </div>
           </div>
         </div>
+        <!-- Reventa: cuánto de lo que entra a la caja es diferencia -->
+        <div class="resale-box" *ngIf="form.type === 'resale'">
+          <ng-container *ngIf="editorDiff !== null; else noResaleCost">
+            <div class="resale-row"><span>Cobras</span><span class="num">{{ form.price | money }}</span></div>
+            <div class="resale-row"><span>− Lo que te cuesta (repone la compra)</span><span class="num">−{{ editorCost | money }}</span></div>
+            <div class="resale-row total" [class.bad]="editorDiff < 0">
+              <span>Diferencia que entra a la caja por cada uno</span><strong class="num">{{ editorDiff | money }}</strong>
+            </div>
+          </ng-container>
+          <ng-template #noResaleCost>
+            <p class="small muted">Para saber cuánto de diferencia entra a la caja, en <strong>Receta</strong> indica lo que revendes (ej. 1 refresco) y registra su compra o su costo en Insumos.</p>
+          </ng-template>
+        </div>
+
         <label class="check avail" *ngIf="editingId">
           <input type="checkbox" [(ngModel)]="form.is_available" />Disponible para vender hoy
         </label>
@@ -168,6 +188,12 @@
           e insumos directos para lo demás (ej. el pan).
         </p>
 
+        <label class="check sauce-toggle">
+          <input type="checkbox" [(ngModel)]="usesSauce" />
+          <span><strong>Lleva salsa a elegir</strong> · BBQ, Búfalo, Mango habanero o sin salsa. Al vender se elige la salsa de cada pieza
+            y se descuenta lo de esa salsa.</span>
+        </label>
+
         <div class="card" *ngIf="recipeLoaded; else loadingRecipe">
           <div class="comp" *ngFor="let c of recipe; let i = index">
             <div class="comp-pick">
@@ -178,6 +204,11 @@
                 placeholder="Buscar insumo o preparación"
                 [ariaLabel]="'Componente ' + (i + 1)"
               ></app-search-select>
+              <!-- Con salsa: este ingrediente va con todas o solo con una salsa (ej. 30 g de salsa BBQ solo con BBQ) -->
+              <select class="select sauce-select" *ngIf="usesSauce" [(ngModel)]="c.sauce" [attr.aria-label]="'Con qué salsa va el componente ' + (i + 1)">
+                <option [ngValue]="null">Con cualquier salsa</option>
+                <option *ngFor="let s of sauces" [ngValue]="s.key">Solo con {{ s.name }}</option>
+              </select>
               <!-- Recetas anteriores marcadas solo para llevar / comer aquí: se conservan tal cual -->
               <span class="small muted mode-note" *ngIf="c.delivery_mode !== 'always'">
                 Guardado antes como "{{ c.delivery_mode === 'takeaway' ? 'solo para llevar' : 'solo comer aquí' }}"
@@ -211,7 +242,7 @@
             <strong class="num">{{ form.price | money }}</strong>
           </div>
           <div>
-            <span class="small muted">Costo{{ hasModes ? ' (comer aquí)' : '' }}</span>
+            <span class="small muted">Costo{{ usesSauce ? ' base (sin salsa propia)' : hasModes ? ' (comer aquí)' : '' }}</span>
             <strong class="num">{{ recipeCost('local') | money }}</strong>
           </div>
           <div *ngIf="hasModes">
@@ -221,6 +252,15 @@
           <div>
             <span class="small muted">Margen</span>
             <strong class="num big">{{ margin(recipeCost('local')) === null ? '—' : (margin(recipeCost('local')) | qty: 1) + '%' }}</strong>
+          </div>
+        </div>
+        <!-- Costo según la salsa -->
+        <div class="sauce-costs" *ngIf="usesSauce">
+          <div class="small strong">Costo según la salsa</div>
+          <div class="sauce-cost" *ngFor="let s of sauceCosts">
+            <span>{{ s.name }}</span>
+            <span class="num">{{ s.cost === null ? '—' : (s.cost | money) }}</span>
+            <span class="num muted small">{{ margin(s.cost) === null ? '' : (margin(s.cost) | qty: 1) + '% margen' }}</span>
           </div>
         </div>
         <p class="small muted">Los costos salen de la última compra de cada insumo. Si ves "—", falta registrar la compra de algún componente.</p>

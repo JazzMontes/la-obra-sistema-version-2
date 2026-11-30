@@ -221,9 +221,16 @@
 
 .eline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 0;
+
+  // Salsa y preferencias debajo del producto, a todo lo ancho
+  .eprefs {
+    flex-basis: 100%;
+    margin-top: -2px;
+  }
 
   & + .eline {
     border-top: 1px solid var(--border);
@@ -391,4 +398,24 @@ div.item-notes {
   font-size: 12.5px;
   font-weight: 650;
   line-height: 1.6;
+}
+
+// Salsa por pieza ("2 BBQ · 1 Búfalo")
+.item-note.sauce-note {
+  background: var(--ink);
+  color: #fff;
+}
+
+// Cargos extra en la tarjeta del pedido
+.extra-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+
+  app-icon {
+    width: 13px;
+    height: 13px;
+    color: var(--muted);
+  }
 }

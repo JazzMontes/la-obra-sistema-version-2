@@ -17,7 +17,7 @@ import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
 import { CashFund, CashFundService } from '../../services/cash-fund';
-import { roundMoney, todayIso } from '../../shared/format.pipes';
+import { todayIso } from '../../shared/format.pipes';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
 
@@ -28,7 +28,7 @@ interface MethodTotal {
   cash: boolean;
 }
 
-const round = (n: number) => roundMoney(n);
+const round = (n: number) => Math.round(n * 100) / 100;
 const isCashName = (n: any) => String(n ?? '').trim().toLowerCase() === 'efectivo';
 
 @Component({
@@ -208,6 +208,15 @@ export class CashCutPage {
 
   get pendingCount(): number {
     return this.server ? Number(this.server.pending_orders) || 0 : this.pendingSales.length;
+  }
+
+  // Reventa del día (lo calcula el servidor): vendido, costo y diferencia
+  get resale(): any {
+    return this.server?.resale ?? null;
+  }
+
+  get extrasTotal(): number {
+    return Number(this.server?.extras_total) || 0;
   }
 
   get pendingAmount(): number {
