@@ -279,8 +279,18 @@ export class NetworkService {
 
   // Prueba real: tiempo de respuesta del servidor de Supabase. Cualquier respuesta HTTP
   // (aunque sea 401 o 404) significa que el servidor sí se alcanzó.
-  async test(silent = false): Promise<NetTest> {
-    if (this.testing && this.lastTest) return this.lastTest;
+  // Corrección (auditoría): antes, si se tocaba "Probar" dos veces seguidas antes de la primera
+  // respuesta, se lanzaban dos pruebas a la vez (y con lastTest vacío no se reutilizaba nada).
+  // Ahora todas las llamadas simultáneas esperan la misma prueba.
+  private testInFlight: Promise<NetTest> | null = null;
+
+  test(silent = false): Promise<NetTest> {
+    if (this.testInFlight) return this.testInFlight;
+    this.testInFlight = this.runTest(silent).finally(() => (this.testInFlight = null));
+    return this.testInFlight;
+  }
+
+  private async runTest(silent: boolean): Promise<NetTest> {
     this.testing = true;
     this.render.schedule();
     const { url, key } = supabaseSettings();

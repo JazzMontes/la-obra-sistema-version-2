@@ -22,6 +22,14 @@ export function parseServerDate(value: string): Date | null {
   return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
 }
 
+// Corrección (auditoría): Math.round(n * 100) / 100 falla con valores como 1.005 (da 1.00
+// porque 1.005 * 100 = 100.49999…). Se suma Number.EPSILON para redondear como en caja.
+export function roundMoney(value: any): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Math.sign(n) * Number.EPSILON) * 100) / 100;
+}
+
 export function todayIso(offsetDays = 0): string {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);

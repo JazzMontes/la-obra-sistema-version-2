@@ -141,7 +141,7 @@ export class BillingService {
   }
 
   feature(key: string): BillingFeature | undefined {
-    return this.status?.features.find(f => f.key === key);
+    return (this.status?.features ?? []).find(f => f.key === key); // Corrección: no truena si el estado guardado no trae features
   }
 
   // Llamadas que cambian el plan o los créditos (solo administradores)

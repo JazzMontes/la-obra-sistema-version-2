@@ -102,7 +102,15 @@ export class Auth {
       return null;
     }
 
-    return JSON.parse(user);
+    // Corrección (auditoría): si el dato guardado se corrompía, JSON.parse lanzaba un error y la
+    // app se quedaba en blanco. Ahora se borra la sesión dañada y se regresa null (pide login).
+    try {
+      return JSON.parse(user);
+    } catch {
+      localStorage.removeItem('user');
+      localStorage.removeItem('token');
+      return null;
+    }
   }
 
   // Consultar perfil

@@ -154,10 +154,11 @@ export function offsetMeters(fromLat: number, fromLng: number, toLat: number, to
 // 19.4326077 → 19°25'57.4" N
 export function toDms(value: number, isLat: boolean): string {
   const dir = isLat ? (value >= 0 ? 'N' : 'S') : value >= 0 ? 'E' : 'O';
-  const v = Math.abs(value);
-  const d = Math.floor(v);
-  const mFloat = (v - d) * 60;
-  const m = Math.floor(mFloat);
-  const s = (mFloat - m) * 60;
+  // Corrección (auditoría): primero se redondea a décimas de segundo y DESPUÉS se separan
+  // grados, minutos y segundos. Antes se redondeaba al final y salía 25'60.0" en vez de 26'00.0".
+  const totalDecimas = Math.round(Math.abs(value) * 36000);
+  const d = Math.floor(totalDecimas / 36000);
+  const m = Math.floor((totalDecimas % 36000) / 600);
+  const s = (totalDecimas % 600) / 10;
   return `${d}°${String(m).padStart(2, '0')}'${s.toFixed(1).padStart(4, '0')}" ${dir}`;
 }

@@ -20,11 +20,21 @@ export function unitOptions(input: any, purpose?: 'recipe' | 'purchase'): UnitOp
     ...extra.map((u: any) => ({
       id: Number(u.id),
       name: String(u.name),
-      factor: Number(u.factor) || Number(u.base_amount) / (Number(u.unit_amount) || 1),
+      factor: safeFactor(u),
       unit_amount: Number(u.unit_amount) || 1,
       base_amount: Number(u.base_amount),
     })),
   ];
+}
+
+// Corrección (auditoría): si la medida no tenía factor ni base_amount el resultado era NaN y
+// la receta o la compra mostraba "NaN". Ahora solo se acepta un número finito mayor que 0;
+// si no hay forma de calcularlo, la medida vale 1 unidad principal.
+export function safeFactor(u: any): number {
+  const f = Number(u?.factor);
+  if (Number.isFinite(f) && f > 0) return f;
+  const calc = Number(u?.base_amount) / (Number(u?.unit_amount) || 1);
+  return Number.isFinite(calc) && calc > 0 ? calc : 1;
 }
 
 // Cantidad en la unidad principal

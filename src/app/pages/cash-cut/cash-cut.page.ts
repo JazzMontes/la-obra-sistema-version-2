@@ -17,7 +17,7 @@ import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
 import { CashFund, CashFundService } from '../../services/cash-fund';
-import { todayIso } from '../../shared/format.pipes';
+import { roundMoney, todayIso } from '../../shared/format.pipes';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
 
@@ -28,7 +28,7 @@ interface MethodTotal {
   cash: boolean;
 }
 
-const round = (n: number) => Math.round(n * 100) / 100;
+const round = (n: number) => roundMoney(n);
 const isCashName = (n: any) => String(n ?? '').trim().toLowerCase() === 'efectivo';
 
 @Component({

@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
-import { parseServerDate, todayIso } from '../../shared/format.pipes';
+import { parseServerDate, roundMoney, todayIso } from '../../shared/format.pipes';
 import { RenderService, autoRefresh } from '../../services/render';
 import { SearchOption } from '../../shared/search-select.component';
 
@@ -134,8 +134,11 @@ export class OrdersPage {
     return { label: 'Completado', cls: 'badge-success' };
   }
 
+  // Corrección (auditoría): la suma de decimales acumulaba error (0.1 + 0.2 = 0.30000000000000004)
   get historyTotal(): number {
-    return this.history.filter(s => s.order_status === 'confirmed' && s.payment_status === 'paid').reduce((s, o) => s + Number(o.total), 0);
+    return roundMoney(
+      this.history.filter(s => s.order_status === 'confirmed' && s.payment_status === 'paid').reduce((s, o) => s + Number(o.total), 0)
+    );
   }
 
   // ---------- Acciones ----------
