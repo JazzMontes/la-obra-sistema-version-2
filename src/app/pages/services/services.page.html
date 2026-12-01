@@ -1,0 +1,185 @@
+<ion-header class="app-header">
+  <ion-toolbar>
+    <ion-buttons slot="start"><ion-menu-button></ion-menu-button></ion-buttons>
+    <ion-title>Servicios</ion-title>
+    <ion-buttons slot="end"><app-network-button></app-network-button></ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <div class="page">
+    <div class="page-intro">
+      <div>
+        <h1>Servicios</h1>
+        <p>Un tablero por servicio: cuántas peticiones hizo este equipo, cuánto tardaron y qué pasó cuando algo falló
+          (tiempo máximo, reintentos automáticos o servicio alternativo). También está RabbitMQ.</p>
+      </div>
+    </div>
+
+    <!-- Resumen: un cuadro por servicio -->
+    <div class="overview">
+      <button type="button" class="card svc" *ngFor="let s of services" [class.active]="selected === s.id" (click)="select(s.id)">
+        <div class="svc-head">
+          <app-icon [name]="s.icon"></app-icon>
+          <strong>{{ s.name }}</strong>
+        </div>
+        <span class="pill" [ngClass]="status(s.id).cls">{{ status(s.id).label }}</span>
+        <div class="svc-nums small muted">
+          <span>{{ stats(s.id).calls }} petic.</span>
+          <span *ngIf="successRate(s.id) !== null">{{ successRate(s.id) }}% bien</span>
+          <span *ngIf="avgMs(s.id) !== null">{{ (avgMs(s.id)! / 1000) | qty: 2 }} s prom.</span>
+        </div>
+      </button>
+    </div>
+
+    <!-- Dashboard del servicio elegido -->
+    <section class="card dash">
+      <div class="dash-head">
+        <div class="grow">
+          <h2><app-icon [name]="def.icon"></app-icon>{{ def.name }}</h2>
+          <p class="muted">{{ def.what }}</p>
+        </div>
+        <span class="pill big" [ngClass]="status(selected).cls">{{ status(selected).label }}</span>
+      </div>
+
+      <!-- Política del servicio -->
+      <div class="policy">
+        <div class="pol" [class.on]="def.timeoutMs">
+          <span class="pol-label"><app-icon name="clock"></app-icon>Tiempo máximo (Timeout)</span>
+          <strong>{{ def.timeoutMs ? (def.timeoutMs / 1000) + ' s' : 'General (' + (limitMs(selected) / 1000) + ' s)' }}</strong>
+        </div>
+        <div class="pol" [class.on]="def.retries">
+          <span class="pol-label"><app-icon name="refresh"></app-icon>Reintentos (Retry)</span>
+          <strong>{{ def.retries ? 'Hasta ' + def.retries + ' (0.8 s, 1.6 s, 3.2 s)' : 'No' }}</strong>
+        </div>
+        <div class="pol" [class.on]="def.fallback">
+          <span class="pol-label"><app-icon name="swap"></app-icon>Servicio alternativo (Callback)</span>
+          <strong>{{ def.fallback || 'No' }}</strong>
+        </div>
+      </div>
+
+      <!-- Indicadores -->
+      <div class="kpis">
+        <div class="card kpi"><div class="kpi-label">Peticiones</div><div class="kpi-value">{{ stats(selected).calls }}</div>
+          <div class="kpi-note">Última: {{ ago(stats(selected).lastAt) }}</div></div>
+        <div class="card kpi"><div class="kpi-label">Respondieron bien</div><div class="kpi-value">{{ successRate(selected) === null ? '—' : successRate(selected) + '%' }}</div>
+          <div class="kpi-note">{{ outcomeLabel(stats(selected).lastOutcome) }}</div></div>
+        <div class="card kpi"><div class="kpi-label">Tiempo promedio</div>
+          <div class="kpi-value">{{ avgMs(selected) === null ? '—' : ((avgMs(selected)! / 1000) | qty: 2) + ' s' }}</div>
+          <div class="kpi-note">Límite {{ limitMs(selected) / 1000 }} s</div></div>
+        <div class="card kpi"><div class="kpi-label">Tiempos agotados</div><div class="kpi-value">{{ stats(selected).timeouts }}</div>
+          <div class="kpi-note">{{ stats(selected).failed }} fallas en total</div></div>
+        <div class="card kpi" *ngIf="def.retries"><div class="kpi-label">Reintentos</div><div class="kpi-value">{{ stats(selected).retries }}</div>
+          <div class="kpi-note">{{ stats(selected).retryWins }} veces se recuperó</div></div>
+        <div class="card kpi" *ngIf="def.fallback"><div class="kpi-label">Usó el alternativo</div><div class="kpi-value">{{ stats(selected).fallbacks }}</div>
+          <div class="kpi-note">{{ respaldo.info() ? 'Copia de ' + ago(respaldo.info()!.savedAt) : 'Sin copia guardada' }}</div></div>
+      </div>
+
+      <!-- Gráfica -->
+      <div class="chart-box">
+        <div class="chart-title">
+          <strong>Tiempo de respuesta · últimas {{ stats(selected).samples.length }} peticiones</strong>
+          <div class="legend">
+            <span *ngFor="let l of legend"><i [class]="'dot ' + l.cls"></i>{{ l.label }}</span>
+            <span><i class="dash-line"></i>Tiempo máximo</span>
+          </div>
+        </div>
+        <svg [attr.viewBox]="'0 0 ' + chartW + ' ' + (chartH + 18)" class="chart" role="img" [attr.aria-label]="'Tiempo de respuesta de ' + def.name">
+          <line class="axis" x1="0" [attr.y1]="chartH" [attr.x2]="chartW" [attr.y2]="chartH"></line>
+          <line class="limit" x1="0" [attr.y1]="chart.limitY" [attr.x2]="chartW" [attr.y2]="chart.limitY"></line>
+          <text class="lbl" x="4" [attr.y]="chart.limitY - 5">{{ chart.limitLabel }}</text>
+          <text class="lbl" x="4" y="11" *ngIf="chart.showMax">{{ chart.maxLabel }}</text>
+          <rect *ngFor="let b of chart.bars" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h" rx="3" [attr.class]="'bar ' + b.cls">
+            <title>{{ b.label }}</title>
+          </rect>
+          <text class="lbl" x="4" [attr.y]="chartH + 14">más antigua</text>
+          <text class="lbl" [attr.x]="chartW - 4" [attr.y]="chartH + 14" text-anchor="end">más reciente</text>
+        </svg>
+        <p class="small muted" *ngIf="!stats(selected).samples.length">Todavía no hay peticiones de este servicio en este equipo. Usa la app o toca "Probar ahora".</p>
+      </div>
+
+      <!-- Probar y simular -->
+      <div class="try" *ngIf="selected !== 'rabbitmq'">
+        <div class="try-row">
+          <button class="btn btn-primary" type="button" (click)="test()" [disabled]="testing || !def.testPath">
+            <app-icon name="refresh"></app-icon>{{ testing ? 'Esperando respuesta…' : 'Probar ahora' }}
+          </button>
+          <span class="small muted" *ngIf="!def.testPath">Este servicio no se prueba solo (crearía una venta). Se mide al vender.</span>
+          <span class="small strong retrying" *ngIf="res.retrying[selected]">{{ res.retrying[selected] }}</span>
+        </div>
+
+        <div class="sim" *ngIf="canSimulate">
+          <span class="small strong">Simular para la demostración:</span>
+          <div class="segmented">
+            <button type="button" *ngFor="let m of sims" [class.active]="simulation() === m.id" (click)="setSim(m.id)">{{ m.label }}</button>
+          </div>
+          <span class="small muted" *ngIf="simulation() !== 'none'">{{ simText() }} · se apaga sola en {{ res.simulationLeft(selected) }} min</span>
+        </div>
+        <p class="small muted" *ngIf="canSimulate">
+          <ng-container *ngIf="selected === 'catalogo'">"Lento" o "Caído": se agota el tiempo y responde el catálogo de respaldo. Para ver que fallen los dos,
+            <button type="button" class="link small" (click)="clearBackup()">borra la copia de respaldo</button> y prueba otra vez.</ng-container>
+          <ng-container *ngIf="selected === 'pedidos'">"Falla temporal": fallan los 2 primeros intentos y el tercero funciona. "Caído": se agotan los 3 reintentos.</ng-container>
+          <ng-container *ngIf="selected === 'corte'">"Lento": no responde en 10 s y se deja de esperar con un mensaje claro.</ng-container>
+        </p>
+
+        <div class="result" *ngIf="testResult" [class.ok]="testResult.ok" [class.bad]="!testResult.ok">
+          <app-icon [name]="testResult.ok ? 'check' : 'alert'"></app-icon><span>{{ testResult.text }}</span>
+        </div>
+      </div>
+
+      <!-- RabbitMQ -->
+      <div class="bus" *ngIf="selected === 'rabbitmq'">
+        <div class="flow">
+          <div class="node"><app-icon name="pos"></app-icon><strong>App</strong><span>crea un pedido</span></div>
+          <div class="arrow">POST /solicitudes</div>
+          <div class="node"><app-icon name="server"></app-icon><strong>Publicador</strong><span>publicador.js</span></div>
+          <div class="arrow">cola <em>solicitudes_servicio</em><b *ngIf="queueCount('solicitudes_servicio') !== null"> · {{ queueCount('solicitudes_servicio') }} esperando</b></div>
+          <div class="node"><app-icon name="bell"></app-icon><strong>Notificador</strong><span>notificador.js</span></div>
+          <div class="arrow">cola <em>notificaciones</em></div>
+          <div class="node"><app-icon name="pos"></app-icon><strong>App</strong><span>muestra el aviso</span></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="bus-url">Dirección del puente de mensajes</label>
+            <input id="bus-url" class="input" [(ngModel)]="busUrl" placeholder="http://localhost:3001" />
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="busEnabled" /><span>Usar RabbitMQ en este equipo</span></label>
+          </div>
+        </div>
+        <div class="try-row">
+          <button class="btn" type="button" (click)="saveBus()">Guardar y conectar</button>
+          <button class="btn btn-primary" type="button" (click)="bus.publishTest()" [disabled]="!bus.enabled || bus.status !== 'online'">Enviar solicitud de prueba</button>
+          <span class="small" [class.text-danger]="bus.status === 'offline'">{{ busStatusText() }}</span>
+        </div>
+        <p class="small muted">Mensajes publicados desde este equipo: <strong>{{ bus.published }}</strong>. Cada venta del punto de venta publica uno.
+          Para verlo en RabbitMQ abre <strong>http://localhost:15672</strong> (usuario y contraseña: guest). Instrucciones en <em>servicios/rabbitmq/LEEME.md</em>.</p>
+
+        <h3>Notificaciones que generó el otro proceso</h3>
+        <ul class="notifs" *ngIf="bus.notifications.length; else noNotifs">
+          <li *ngFor="let n of bus.notifications">
+            <app-icon name="bell"></app-icon>
+            <div class="grow"><div>{{ n.texto }}</div><div class="small muted">{{ n.creada | dateMx: 'time' }} · {{ n.procesada_por || 'notificador' }}</div></div>
+          </li>
+        </ul>
+        <ng-template #noNotifs><p class="small muted">Aún no llegan notificaciones. Haz una venta o "Enviar solicitud de prueba".</p></ng-template>
+      </div>
+
+      <!-- Bitácora -->
+      <div class="log">
+        <div class="row-between">
+          <h3>Qué pasó</h3>
+          <button class="link small" type="button" (click)="reset()">Borrar estadísticas de este servicio</button>
+        </div>
+        <ul *ngIf="events.length; else noEvents">
+          <li *ngFor="let e of events" [ngClass]="e.kind">
+            <span class="num muted">{{ time(e.at) }}</span><span>{{ e.text }}</span>
+          </li>
+        </ul>
+        <ng-template #noEvents><p class="small muted">Sin eventos todavía.</p></ng-template>
+      </div>
+    </section>
+  </div>
+</ion-content>

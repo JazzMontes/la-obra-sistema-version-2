@@ -11,6 +11,8 @@ import { RenderService, autoRefresh } from './services/render';
 import { Memo } from './shared/memo';
 import { NetworkService } from './services/network';
 import { RemindersService } from './services/reminders';
+import { ResilienceService } from './services/resilience';
+import { EventBusService } from './services/event-bus';
 
 interface NavItem { label: string; icon: string; url: string; admin?: boolean; }
 interface NavGroup { title: string; items: NavItem[]; school?: boolean; }
@@ -74,6 +76,7 @@ const NAV: NavGroup[] = [
       { label: 'Validar estudiante', icon: 'student', url: '/student-validation' },
       { label: 'Asistencia (técnico)', icon: 'target', url: '/attendance?tech=1' },
       { label: 'Servidor', icon: 'server', url: '/data-origins' },
+      { label: 'Servicios (monitor)', icon: 'signal', url: '/services', admin: true },
     ],
   },
 ];
@@ -119,10 +122,17 @@ export class AppComponent implements OnDestroy {
     // Sensor de red: ícono de conexión en los encabezados y panel "Estado de conexión"
     public net: NetworkService,
     // Recordatorios de Notas (avisos y número en el menú)
-    public reminders: RemindersService
+    public reminders: RemindersService,
+    // Tarea de la escuela: tiempo máximo, reintentos y servicio alternativo (pantalla "Servicios")
+    private resilience: ResilienceService,
+    // RabbitMQ: notificaciones que genera el otro proceso
+    private bus: EventBusService
   ) {
     // Se crea aquí para que funcione en toda la app (ver services/render.ts)
     void render;
+    // Mensajes controlados de los servicios (p. ej. "se muestra el catálogo de respaldo")
+    this.resilience.notice = (text, kind) => (kind === 'error' ? ui.error(text) : ui.info(text));
+    this.bus.start();
     // Al abrir la app siempre se pide iniciar sesión: se borra la sesión guardada en el dispositivo.
     // (El catálogo y los cambios pendientes de Productos se conservan y se sincronizan al volver a entrar.)
     localStorage.removeItem('token');

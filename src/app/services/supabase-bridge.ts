@@ -91,6 +91,15 @@ async function supabaseAdapter(config: InternalAxiosRequestConfig): Promise<Axio
   // Los respaldos pueden tardar (fotos incluidas)
   const timeoutMs = /^backup\//.test(path) ? Math.max(config.timeout || 0, 180000) : config.timeout || 20000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // Si quien pidió deja de esperar (tiempo máximo del servicio, services/resilience.ts), se cancela aquí también
+  const outer: AbortSignal | undefined = (config as any).signal;
+  let canceled = false;
+  const onOuterAbort = () => {
+    canceled = true;
+    controller.abort();
+  };
+  if (outer?.aborted) onOuterAbort();
+  else outer?.addEventListener?.('abort', onOuterAbort, { once: true });
   let res: Response;
   try {
     res = await fetch(`${s.url}/rest/v1/rpc/la_obra_v2_api`, {
@@ -101,7 +110,9 @@ async function supabaseAdapter(config: InternalAxiosRequestConfig): Promise<Axio
     });
   } catch (e: any) {
     clearTimeout(timer);
+    outer?.removeEventListener?.('abort', onOuterAbort);
     const aborted = e?.name === 'AbortError';
+    if (aborted && canceled) throw new AxiosError('canceled', AxiosError.ERR_CANCELED, config);
     throw new AxiosError(
       aborted ? `timeout of ${timeoutMs}ms exceeded` : 'Network Error',
       aborted ? 'ECONNABORTED' : 'ERR_NETWORK',
@@ -109,6 +120,7 @@ async function supabaseAdapter(config: InternalAxiosRequestConfig): Promise<Axio
     );
   }
   clearTimeout(timer);
+  outer?.removeEventListener?.('abort', onOuterAbort);
 
   let raw: any = null;
   try {

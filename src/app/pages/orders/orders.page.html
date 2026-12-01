@@ -24,6 +24,12 @@
 
     <!-- En curso -->
     <ng-container *ngIf="tab === 'active'">
+      <!-- Reintentos automáticos / mensaje controlado si el servicio no responde -->
+      <div class="notice warning active-notice" *ngIf="res.retrying['pedidos']"><app-icon name="refresh"></app-icon><span>{{ res.retrying['pedidos'] }}</span></div>
+      <div class="notice danger active-notice" *ngIf="activeError && !res.retrying['pedidos']">
+        <app-icon name="alert"></app-icon><span class="grow">{{ activeError }}</span>
+        <button class="btn btn-sm" type="button" (click)="loadActive(true)">Intentar de nuevo</button>
+      </div>
       <div class="board" *ngIf="active.length">
         <!-- Tocar la tarjeta la agranda para ver mejor el pedido -->
         <article class="card order" *ngFor="let o of active" [class.late]="minutes(o) >= 20 && o.delivery_status === 'pending'"

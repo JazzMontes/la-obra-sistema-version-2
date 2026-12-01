@@ -1,0 +1,14 @@
+# RabbitMQ en tu computadora (necesita Docker Desktop).
+#   docker compose up -d
+# Panel de administración: http://localhost:15672  (usuario: guest · contraseña: guest)
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: la-obra-rabbitmq
+    ports:
+      - "5672:5672"     # AMQP: por aquí se conectan publicador.js y notificador.js
+      - "15672:15672"   # Panel web de RabbitMQ
+    volumes:
+      - rabbitmq-datos:/var/lib/rabbitmq
+volumes:
+  rabbitmq-datos:

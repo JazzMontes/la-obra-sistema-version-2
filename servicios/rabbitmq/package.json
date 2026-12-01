@@ -1,0 +1,17 @@
+{
+  "name": "la-obra-rabbitmq",
+  "version": "1.0.0",
+  "private": true,
+  "description": "La Obra: demostración de RabbitMQ. Al crear un pedido (solicitud de servicio) se publica un mensaje y otro proceso genera una notificación.",
+  "scripts": {
+    "start": "node iniciar.js",
+    "publicador": "node publicador.js",
+    "notificador": "node notificador.js"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -41,6 +41,8 @@ const routes: Routes = [
   page('money', () => import('./pages/money/money.module').then(m => m.MoneyPageModule), true),
   page('money-settings', () => import('./pages/money-settings/money-settings.module').then(m => m.MoneySettingsPageModule), true),
   page('users', () => import('./pages/users/users.module').then(m => m.UsersPageModule), true),
+  // Tarea de la escuela: dashboards por servicio, timeout, retry, callback y RabbitMQ
+  page('services', () => import('./pages/services/services.module').then(m => m.ServicesPageModule), true),
   page('payment-methods', () => import('./pages/payment-methods/payment-methods.module').then(m => m.PaymentMethodsPageModule), true, 'ventas'),
 
   // Rutas anteriores

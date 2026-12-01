@@ -6,6 +6,7 @@ import { ApiService, errorMessage } from '../../services/api';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
 import { CashFund, CashFundService } from '../../services/cash-fund';
+import { EventBusService } from '../../services/event-bus';
 import { autoRefresh } from '../../services/render';
 import { Memo } from '../../shared/memo';
 import { PrefNote, SauceKey, activeNotes, lineSauces, missingSauce, trimLine } from '../../shared/line-prefs.component';
@@ -96,7 +97,8 @@ export class PosPage {
     private ui: UiService,
     private router: Router,
     private auth: Auth,
-    private funds: CashFundService
+    private funds: CashFundService,
+    private bus: EventBusService
   ) {}
 
   ionViewWillEnter() {
@@ -395,6 +397,12 @@ export class PosPage {
         payment: this.payLater ? null : { payment_method_id: this.methodId, cash_received: this.isCash ? Number(this.cash) : null },
       });
       this.result = { ...r.order, items: this.count, customer: this.customer.trim() };
+      // RabbitMQ: avisa "se creó una solicitud de servicio" (no detiene la venta si el puente está apagado)
+      void this.bus.publishOrder(
+        { ...r.order, customer_name: this.customer.trim() || null },
+        this.cart.map(l => ({ name: l.product.name, quantity: l.quantity })),
+        this.auth.getStoredUser()?.name
+      );
       this.rememberRecent(this.cart.map(l => l.product.id));
       this.clear();
     } catch (e) {

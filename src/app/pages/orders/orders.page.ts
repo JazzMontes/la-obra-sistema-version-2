@@ -2,6 +2,7 @@
 // Al entregar un pedido se descuenta del inventario lo que llevan sus productos.
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ApiService, errorMessage } from '../../services/api';
+import { ResilienceService } from '../../services/resilience';
 import { UiService } from '../../services/ui';
 import { Auth } from '../../services/auth';
 import { parseServerDate, todayIso } from '../../shared/format.pipes';
@@ -72,7 +73,10 @@ export class OrdersPage {
   invoiceError = '';
   cardType: 'credit' | 'debit' | null = null;
 
-  constructor(private api: ApiService, private ui: UiService, private auth: Auth, private render: RenderService) {}
+  // Pedidos en curso tiene tiempo máximo (8 s) y reintentos automáticos (services/resilience.ts)
+  activeError = '';
+
+  constructor(private api: ApiService, private ui: UiService, private auth: Auth, private render: RenderService, public res: ResilienceService) {}
 
   get isAdmin(): boolean {
     return this.auth.getStoredUser()?.role === 'admin';
@@ -106,7 +110,10 @@ export class OrdersPage {
   async loadActive(silent = false) {
     try {
       this.active = (await this.api.get('orders/active.php')).orders;
+      this.activeError = '';
     } catch (e) {
+      // Mensaje controlado; se siguen mostrando los últimos pedidos que se cargaron
+      this.activeError = errorMessage(e, 'No se pudieron actualizar los pedidos en curso.');
       if (!silent) throw e;
     }
   }

@@ -2,10 +2,21 @@
 import { Injectable } from '@angular/core';
 import axios from 'axios';
 import { ApiConfigService } from './api-config';
+import { ResilienceService } from './resilience';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
-  constructor(private config: ApiConfigService) {}
+  constructor(private config: ApiConfigService, private resilience: ResilienceService) {}
+
+  // Cada petición pasa por la política de su servicio: tiempo máximo, reintentos y servicio alternativo
+  // (services/resilience.ts). "resilient" evita que la ventana técnica de diagnóstico se abra por esos servicios.
+  private run<T>(method: string, path: string, send: (cfg: any) => Promise<{ data: any }>): Promise<T> {
+    return this.resilience.run<T>(path, method, async (timeout, signal) => {
+      const managed = !!this.resilience.serviceFor(path);
+      const r = await send({ timeout, signal, resilient: managed });
+      return this.json<T>(path, r);
+    });
+  }
 
   get base(): string {
     return this.config.getApiUrl();
@@ -32,23 +43,23 @@ export class ApiService {
 
   async get<T = any>(path: string, params?: Record<string, any>): Promise<T> {
     const clean = Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ''));
-    return this.json<T>(path, await axios.get(`${this.base}/${path}`, { params: clean, headers: this.headers(false) }));
+    return this.run<T>('GET', path, cfg => axios.get(`${this.base}/${path}`, { ...cfg, params: clean, headers: this.headers(false) }));
   }
 
   async post<T = any>(path: string, body: any = {}): Promise<T> {
-    return this.json<T>(path, await axios.post(`${this.base}/${path}`, body, { headers: this.headers() }));
+    return this.run<T>('POST', path, cfg => axios.post(`${this.base}/${path}`, body, { ...cfg, headers: this.headers() }));
   }
 
   async patch<T = any>(path: string, body: any = {}): Promise<T> {
-    return this.json<T>(path, await axios.patch(`${this.base}/${path}`, body, { headers: this.headers() }));
+    return this.run<T>('PATCH', path, cfg => axios.patch(`${this.base}/${path}`, body, { ...cfg, headers: this.headers() }));
   }
 
   async put<T = any>(path: string, body: any = {}): Promise<T> {
-    return this.json<T>(path, await axios.put(`${this.base}/${path}`, body, { headers: this.headers() }));
+    return this.run<T>('PUT', path, cfg => axios.put(`${this.base}/${path}`, body, { ...cfg, headers: this.headers() }));
   }
 
   async delete<T = any>(path: string, body: any = {}): Promise<T> {
-    return this.json<T>(path, await axios.delete(`${this.base}/${path}`, { data: body, headers: this.headers() }));
+    return this.run<T>('DELETE', path, cfg => axios.delete(`${this.base}/${path}`, { ...cfg, data: body, headers: this.headers() }));
   }
 
   // Subir una imagen (multipart/form-data)
@@ -73,6 +84,7 @@ export class ApiService {
 
 // Mensaje legible de un error de la API o de la red
 export function errorMessage(e: any, fallback = 'No se pudo completar la operación'): string {
+  if (e?.friendly) return e.message;   // mensajes controlados de services/resilience.ts
   if (e?.response?.data?.message) return e.response.data.message;
   if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'El servidor tardó demasiado en responder';
   if (!e?.response && (e?.code === 'ERR_NETWORK' || e?.message === 'Network Error')) return 'Sin conexión con el servidor';

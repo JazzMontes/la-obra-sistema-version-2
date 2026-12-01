@@ -10,6 +10,10 @@ SQL Editor → New query → pega el archivo → Run.
 - Las salsas guardadas con el 21 (una por pieza) se pasan solas al formato nuevo, con el mismo significado.
 - `instalar_todo.sql` (y su .zip) ya incluye el 21 y el 22, por si algún día instalas desde cero.
 
+## Tarea: dashboards por servicio, RabbitMQ, Timeout, Retry y Callback (sin cambios en Supabase)
+Todo está explicado en `TAREA-resiliencia-y-rabbitmq.md`. En la app: menú **Escuela → Servicios (monitor)**.
+RabbitMQ: `servicios/rabbitmq/LEEME.md` (Docker o CloudAMQP + `npm install` y `npm start`).
+
 ## Tercera ronda (sin cambios en Supabase)
 1. **Tarjetas del punto de venta**: foto de 88 px (100 px en celular) para que el número de piezas y los botones − / + no se encimen.
 2. **Notas → Pegar lista**: pegas la lista tal cual (* Erick, * Jazz…) y se acomoda sola: una lista por persona, cada renglón con su

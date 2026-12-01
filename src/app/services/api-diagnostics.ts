@@ -115,7 +115,10 @@ export class ApiDiagnosticsService {
 
         // La ventana de diagnóstico solo se abre cuando no hubo respuesta del servidor
         // (red caída, servidor apagado, CORS o tiempo agotado).
-        if (!this.isLogin(error.config) && !error.response) this.showError();
+        // Los servicios con tiempo máximo, reintentos o alternativo (services/resilience.ts) muestran su propio
+        // mensaje controlado: para ellos no se abre la ventana técnica. Tampoco para peticiones canceladas a propósito.
+        const managed = !!error.config?.resilient || error.code === 'ERR_CANCELED' || axios.isCancel?.(error);
+        if (!this.isLogin(error.config) && !error.response && !managed) this.showError();
 
         return Promise.reject(error);
       }
