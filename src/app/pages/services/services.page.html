@@ -155,13 +155,13 @@
           <span class="small" [class.text-danger]="bus.status === 'offline'">{{ busStatusText() }}</span>
         </div>
         <p class="small muted">Mensajes publicados desde este equipo: <strong>{{ bus.published }}</strong>. Cada venta del punto de venta publica uno.
-          Para verlo en RabbitMQ abre <strong>http://localhost:15672</strong> (usuario y contraseña: guest). Instrucciones en <em>servicios/rabbitmq/LEEME.md</em>.</p>
+          Para ver las colas: en CloudAMQP, botón <strong>RabbitMQ Manager</strong> → <strong>Queues</strong> (con Docker: <strong>http://localhost:15672</strong>, usuario y contraseña guest). Instrucciones en <em>servicios/rabbitmq/LEEME.md</em>.</p>
 
         <h3>Notificaciones que generó el otro proceso</h3>
         <ul class="notifs" *ngIf="bus.notifications.length; else noNotifs">
           <li *ngFor="let n of bus.notifications">
             <app-icon name="bell"></app-icon>
-            <div class="grow"><div>{{ n.texto }}</div><div class="small muted">{{ n.creada | dateMx: 'time' }} · {{ n.procesada_por || 'notificador' }}</div></div>
+            <div class="grow"><div>{{ n.texto }}</div><div class="small muted">{{ isoTime(n.creada) }} · {{ n.procesada_por || 'notificador' }}</div></div>
           </li>
         </ul>
         <ng-template #noNotifs><p class="small muted">Aún no llegan notificaciones. Haz una venta o "Enviar solicitud de prueba".</p></ng-template>

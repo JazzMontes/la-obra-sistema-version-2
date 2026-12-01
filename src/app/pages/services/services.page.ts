@@ -162,6 +162,12 @@ export class ServicesPage implements OnDestroy {
     return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
   }
 
+  // La hora que manda el notificador viene en UTC ("…Z"): se muestra en la hora de este equipo
+  isoTime(iso: string): string {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? '' : this.time(d.getTime());
+  }
+
   time(at: number): string {
     return new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(at));
   }
