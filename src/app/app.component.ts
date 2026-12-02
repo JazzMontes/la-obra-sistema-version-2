@@ -77,6 +77,7 @@ const NAV: NavGroup[] = [
       { label: 'Asistencia (técnico)', icon: 'target', url: '/attendance?tech=1' },
       { label: 'Servidor', icon: 'server', url: '/data-origins' },
       { label: 'Servicios (monitor)', icon: 'signal', url: '/services', admin: true },
+      { label: 'Versiones de servicios', icon: 'layers', url: '/api-versions', admin: true },
     ],
   },
 ];

@@ -1,0 +1,277 @@
+// Colores de estado: siempre acompañados de texto (nunca solo color)
+:host {
+  --st-ok: var(--success);
+  --st-warn: #c77a0a;
+  --st-bad: var(--danger);
+}
+
+.svc-tabs {
+  margin-bottom: 14px;
+}
+
+.block {
+  padding: 18px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 18px;
+
+    app-icon { width: 20px; height: 20px; }
+  }
+
+  p { margin: 0; }
+}
+
+code {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-3);
+  color: var(--text-2);
+  white-space: nowrap;
+
+  &::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+    background: currentColor;
+  }
+
+  &.ok { background: var(--success-soft); color: var(--st-ok); }
+  &.warn { background: var(--warning-soft); color: var(--st-warn); }
+  &.bad { background: var(--danger-soft); color: var(--st-bad); }
+}
+
+// ---------- Versiones ----------
+.versions {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.ver {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+
+  &.current {
+    border-color: var(--st-ok);
+    box-shadow: 0 0 0 1px var(--st-ok);
+  }
+
+  ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+}
+
+.ver-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+// ---------- Consumidores ----------
+.consumers {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.cons {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  strong { font-size: 14px; }
+
+  &.active {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 1px var(--ink);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+
+  .btn app-icon { width: 16px; height: 16px; }
+}
+
+// ---------- Resultado ----------
+.outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+
+  app-icon { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+  p { margin: 2px 0 0; font-size: 14px; }
+
+  &.ok { background: var(--success-soft); app-icon, strong { color: var(--st-ok); } }
+  &.warn { background: var(--warning-soft); app-icon, strong { color: var(--st-warn); } }
+  &.bad { background: var(--danger-soft); app-icon, strong { color: var(--st-bad); } }
+}
+
+.problems {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  color: var(--st-bad);
+}
+
+// La "pantalla" de la app consumidora
+.phone {
+  max-width: 420px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.phone-bar {
+  padding: 8px 12px;
+  font-weight: 700;
+  background: var(--surface-3);
+}
+
+.phone-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--warning-soft);
+  color: var(--st-warn);
+  font-weight: 700;
+
+  app-icon { width: 16px; height: 16px; }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+
+  .grow { display: flex; flex-direction: column; min-width: 0; }
+  strong { font-size: 14px; }
+
+  &.broken { background: var(--danger-soft); }
+}
+
+.phone-empty {
+  margin: 0;
+  padding: 14px 12px;
+}
+
+.json {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-3);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+// ---------- Bitácora ----------
+.log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .btn app-icon { width: 16px; height: 16px; }
+}
+
+.grow { flex: 1; }
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+
+  th, td {
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  th { color: var(--muted); font-weight: 600; }
+}
+
+.nowrap { white-space: nowrap; }
+
+.notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  font-size: 14px;
+
+  app-icon { width: 18px; height: 18px; flex: none; }
+  &.bad { background: var(--danger-soft); color: var(--st-bad); }
+}

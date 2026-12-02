@@ -1,0 +1,137 @@
+<ion-header class="app-header">
+  <ion-toolbar>
+    <ion-buttons slot="start"><ion-menu-button></ion-menu-button></ion-buttons>
+    <ion-title>Versiones de servicios</ion-title>
+    <ion-buttons slot="end"><app-network-button></app-network-button></ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  <div class="page">
+    <div class="page-intro">
+      <div>
+        <h1>Versiones de servicios</h1>
+        <p>La Obra comparte dos servicios con otras apps: el <strong>Catálogo de productos</strong> y los
+          <strong>Pedidos en curso</strong>. Cada uno tiene una <strong>versión 2</strong> (actual, con el JSON nuevo) y sigue
+          atendiendo la <strong>versión 1</strong> (anterior) para no romper a las apps que todavía la usan.</p>
+      </div>
+    </div>
+
+    <div class="notice bad" *ngIf="infoError">
+      <app-icon name="alert"></app-icon><span>{{ infoError }}</span>
+    </div>
+
+    <!-- Servicio -->
+    <div class="segmented svc-tabs">
+      <button type="button" *ngFor="let s of serviceList" [class.active]="service === s.id" (click)="selectService(s.id)">{{ s.label }}</button>
+    </div>
+
+    <!-- 1. Versiones y cambios -->
+    <section class="card block">
+      <h2><app-icon name="layers"></app-icon>1. Versiones de "{{ svc.nombre }}"</h2>
+      <p class="small muted">Ruta: <code>{{ svc.ruta }}?version=2</code></p>
+      <div class="versions">
+        <div class="ver" *ngFor="let v of svc.versiones" [class.current]="v.estado === 'actual'">
+          <div class="ver-head">
+            <strong>Versión {{ v.version }}</strong>
+            <span class="pill" [ngClass]="v.estado === 'actual' ? 'ok' : 'warn'">{{ v.estado === 'actual' ? 'Actual' : 'Anterior' }}</span>
+          </div>
+          <span class="small muted">Desde {{ v.desde }}<ng-container *ngIf="v.retiro"> · se retira el {{ v.retiro }}</ng-container></span>
+          <ul><li *ngFor="let c of v.cambios">{{ c }}</li></ul>
+        </div>
+        <p class="small muted" *ngIf="!svc.versiones?.length && loading">Cargando…</p>
+      </div>
+    </section>
+
+    <!-- 2. Probar como otra app -->
+    <section class="card block">
+      <h2><app-icon name="swap"></app-icon>2. Probar como otra app (consumidor)</h2>
+      <p class="small muted">Elige qué app llama al servicio y presiona "Llamar al servicio".</p>
+
+      <div class="consumers">
+        <button type="button" class="cons" *ngFor="let c of consumers" [class.active]="consumer.id === c.id" (click)="selectConsumer(c)">
+          <strong>{{ c.label }}</strong>
+          <span class="small muted">{{ c.detail }}</span>
+        </button>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn btn-primary" [disabled]="calling" (click)="run()">
+          <app-icon name="refresh"></app-icon>{{ calling ? 'Esperando respuesta…' : 'Llamar al servicio' }}
+        </button>
+        <span class="small muted">Pide: <code>version={{ consumer.version ?? '(nada)' }}</code> · lee el formato de la versión {{ consumer.reads === 'v1' ? '1' : '2' }}</span>
+      </div>
+
+      <div class="outcome" *ngIf="outcome">
+        <div class="banner" [ngClass]="outcome.kind">
+          <app-icon [name]="outcome.kind === 'ok' ? 'check' : 'alert'"></app-icon>
+          <div>
+            <strong>{{ outcome.title }}</strong>
+            <p>{{ outcome.text }}</p>
+          </div>
+        </div>
+
+        <ul class="problems" *ngIf="outcome.problems.length">
+          <li *ngFor="let p of outcome.problems">{{ p }}</li>
+        </ul>
+
+        <!-- Lo que ve la app consumidora -->
+        <div class="phone">
+          <div class="phone-bar small">{{ consumer.label }}<span *ngIf="outcome.served"> · versión {{ outcome.served }}</span></div>
+          <div class="phone-warn small" *ngIf="outcome.kind === 'warn'">
+            <app-icon name="info"></app-icon>Estás usando una versión anterior. Actualiza la app.
+          </div>
+          <div class="row" *ngFor="let r of outcome.rows" [class.broken]="r.broken">
+            <div class="grow">
+              <strong>{{ r.title }}</strong>
+              <span class="small muted">{{ r.sub }}</span>
+            </div>
+            <span class="strong">{{ r.right }}</span>
+          </div>
+          <p class="phone-empty small muted" *ngIf="outcome.empty">{{ outcome.empty }}</p>
+        </div>
+
+        <button type="button" class="link small" (click)="showJson = !showJson">
+          {{ showJson ? 'Ocultar' : 'Ver' }} la respuesta JSON (código {{ outcome.status }}, {{ (outcome.ms / 1000).toFixed(2) }} s)
+        </button>
+        <pre class="json" *ngIf="showJson">{{ outcome.json }}</pre>
+      </div>
+    </section>
+
+    <!-- 3. Bitácora -->
+    <section class="card block">
+      <div class="log-head">
+        <h2 class="grow"><app-icon name="history"></app-icon>3. Bitácora de llamadas</h2>
+        <button type="button" class="btn" (click)="load()"><app-icon name="refresh"></app-icon>Actualizar</button>
+        <button type="button" class="btn" (click)="clearLog()" [disabled]="!log.length"><app-icon name="trash"></app-icon>Vaciar</button>
+      </div>
+      <p class="small muted">Cada vez que una app llama a un servicio se guarda quién fue, qué versión pidió y qué se le respondió.</p>
+
+      <div class="counts">
+        <span class="pill ok">Actual: {{ count('actual') }}</span>
+        <span class="pill warn">Anterior: {{ count('anterior') }}</span>
+        <span class="pill warn">Sin versión: {{ count('sin_version') }}</span>
+        <span class="pill bad">No compatible: {{ count('incompatible') }}</span>
+      </div>
+
+      <div class="table-wrap" *ngIf="log.length; else noLog">
+        <table>
+          <thead>
+            <tr><th>Hora</th><th>Servicio</th><th>App</th><th>Pidió</th><th>Respondió</th><th>Resultado</th></tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let l of log">
+              <td class="nowrap">{{ fecha(l.fecha) }}</td>
+              <td>{{ serviceName(l.servicio) }}</td>
+              <td>{{ l.consumidor }}</td>
+              <td>{{ l.pedida ?? '—' }}</td>
+              <td>{{ l.respondida ?? '—' }}</td>
+              <td><span class="pill" [ngClass]="resultLabel(l.resultado).cls" [title]="l.mensaje || ''">{{ resultLabel(l.resultado).label }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ng-template #noLog><p class="small muted">{{ loading ? 'Cargando…' : 'Todavía no hay llamadas. Prueba arriba como otra app.' }}</p></ng-template>
+    </section>
+  </div>
+</ion-content>
